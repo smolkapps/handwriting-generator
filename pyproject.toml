@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "handwriting-generator"
-version = "0.2.0"
-description = "Render text as a natural-looking handwriting PNG — using a handwriting-style font, or your OWN handwriting captured from a printed template. Fully offline (no ML, no network)."
+version = "0.3.0"
+description = "Capture your handwriting (from a 1-page natural word sheet, existing handwriting photos, or a grid) and render natural handwritten PNGs or 300-DPI PDFs offline — with neighbor coarticulation, connected ligatures, and local Web Studio."
 readme = "README.md"
 requires-python = ">=3.8"
 license = { file = "LICENSE" }

@@ -1,20 +1,32 @@
-"""handwriting_generator — render text as natural-looking handwriting PNGs.
+"""handwriting_generator — personal handwriting capture & synthesis engine.
 
-A font-rendering approach (NOT machine learning): a handwriting-style font is
-drawn glyph-by-glyph with subtle, seeded per-glyph randomization (baseline
-offset, rotation, size wobble) so the output looks hand-written rather than
-typeset. No network or API access is required at runtime.
+Renders text into natural-looking handwritten PNGs and print-ready 300-DPI PDFs
+using either a captured HandPack (from a 1-page natural word sheet, freeform
+photos of existing handwriting, or a character grid) or a bundled handwriting
+font — with biomechanical neighbor coarticulation, connected multi-letter
+ligatures, anti-repeat allograph selection, and autocorrelated wrist drift.
 """
 
-from .render import HandwritingRenderer, RenderConfig, render_text
+from .coarticulation import COMMON_LIGATURES, coarticulate
 from .fonts import default_font_path
+from .hand import HandPack, hands_dir, list_packs
+from .ingest import ingest
+from .photo_ingest import ingest_photos
+from .render import HandwritingRenderer, RenderConfig, render_text
 
 __all__ = [
+    "COMMON_LIGATURES",
+    "HandPack",
     "HandwritingRenderer",
     "RenderConfig",
-    "render_text",
+    "coarticulate",
     "default_font_path",
+    "hands_dir",
+    "ingest",
+    "ingest_photos",
+    "list_packs",
+    "render_text",
     "__version__",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

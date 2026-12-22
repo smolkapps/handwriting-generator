@@ -1,7 +1,13 @@
 """Command-line interface for handwriting-generator.
 
-Thin argparse wrapper over :mod:`handwriting_generator.render`. All real work
-lives in the library; this module only parses flags and wires them up.
+Subcommands:
+  * (default) / ``render`` — render text to a handwritten PNG or 300-DPI PDF.
+  * ``template``           — generate a 1-page natural word sheet (``--mode passage``)
+                             or classic character grid (``--mode grid``).
+  * ``ingest``             — build/merge a HandPack from a filled worksheet scan.
+  * ``ingest-photo``       — extract a HandPack directly from photos of your
+                             existing handwriting (with transcript or auto-OCR).
+  * ``studio``             — launch the local Web Studio (desktop & phone camera).
 """
 
 from __future__ import annotations
@@ -13,7 +19,7 @@ from typing import List, Optional, Sequence
 
 from . import __version__
 from .fonts import DEFAULT_FONT_NAME
-from .paper import VALID_PAPER_STYLES
+from .paper import VALID_PAGE_PRESETS, VALID_PAPER_STYLES
 from .render import HandwritingRenderer, RenderConfig
 
 
@@ -46,21 +52,24 @@ class _Fmt(
 
 _EXAMPLES = """\
 examples:
-  # generic handwriting font
-  handwriting-generator "Hello, world!" -o out.png
+  # launch the local interactive Web Studio (desktop + iPhone camera upload)
+  handwrite studio --open
 
-  # multi-line text from a file, on lined notebook paper
-  handwriting-generator --input note.txt --paper lined -o note.png
-  handwriting-generator $'Dear Sam,\\nThanks for the book!' --color black
+  # capture YOUR handwriting in ~2 minutes via natural words (no tiny boxes):
+  handwrite template --mode passage -o word-sheet.pdf
+  handwrite ingest -t filled-sheet.jpg --name me
+  handwrite "Dear Sam, thanks for dinner!" --hand me --paper cream --page card-4x6 -o card.pdf
 
-  # YOUR own handwriting -- capture once, reuse forever:
-  handwriting-generator template -o my-template.png      # print & fill in by hand
-  handwriting-generator ingest -t my-template-scan.png --name me
-  handwriting-generator "in my own hand" --hand me -o mine.png
+  # OR extract your handwriting straight from photos of existing notes:
+  handwrite ingest-photo -p notes1.jpg --transcript-file notes1.txt --name me
+
+  # generic handwriting font -> PNG or 300-DPI multi-page US Letter PDF
+  handwrite "Hello, world!" -o out.png
+  handwrite --input letter.txt --page letter --paper lined -o letter.pdf
 
 note: default ink is blue (#1a1a8a) by design; pass --color black for black.
-      "template" and "ingest" are subcommands; to render those literal words use
-      e.g.  handwriting-generator render "template"
+      "template", "ingest", "ingest-photo", and "studio" are subcommands;
+      to render those literal words use e.g.  handwrite render "template"
 """
 
 
@@ -68,10 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="handwriting-generator",
         description=(
-            "Render text as a natural-looking handwriting PNG. Uses a "
-            "handwriting-style font with subtle per-glyph randomization by "
-            "default, OR your own real handwriting captured with the 'template' "
-            "and 'ingest' subcommands. Runs fully offline (no ML, no network)."
+            "Render text as a natural-looking handwriting PNG or 300-DPI PDF — "
+            "using your own captured handwriting (with neighbor coarticulation, "
+            "connected digraph ligatures, and anti-repeat variation) or a "
+            "bundled handwriting font. Runs fully offline."
         ),
         epilog=_EXAMPLES,
         formatter_class=_Fmt,
@@ -96,7 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         metavar="PATH",
         default="handwriting.png",
-        help="Output PNG path.",
+        help="Output path (.png or multi-page 300-DPI .pdf).",
     )
 
     style = parser.add_argument_group("style")
@@ -111,9 +120,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--hand",
         metavar="NAME|DIR",
         default=None,
-        help="Render in YOUR captured handwriting: a hand pack made with the "
-        "'ingest' subcommand (by --name, or a directory path). Characters you "
-        "didn't capture fall back to --font.",
+        help="Render in YOUR captured handwriting: a hand pack made with "
+        "'ingest' or 'ingest-photo' (by --name or directory path).",
     )
     style.add_argument(
         "--size",
@@ -124,52 +132,60 @@ def build_parser() -> argparse.ArgumentParser:
     style.add_argument(
         "--color",
         default="#1a1a8a",
-        metavar="COLOR",
-        help="Ink color (e.g. '#1a1a8a', 'black', 'rgb(20,20,138)').",
+        help="Ink color (CSS hex like '#1a1a8a', name like 'black', or 'rgb(...)').",
     )
     style.add_argument(
         "--width",
         type=int,
         default=1000,
-        metavar="PX",
-        help="Word-wrap column width in pixels. Use 0 to disable wrapping "
-        "(only explicit newlines break lines).",
+        help="Word-wrap column width in pixels (0 disables wrapping when --page auto).",
     )
     style.add_argument(
         "--jitter",
         type=_nonneg_float,
         default=1.0,
-        metavar="FLOAT",
-        help="Messiness: 0 = neat/straight; higher = messier (per-glyph "
-        "baseline offset, rotation, and size wobble).",
+        help="Messiness / natural variation strength. 0 = neat/deterministic.",
+    )
+    style.add_argument(
+        "--coarticulation",
+        type=_nonneg_float,
+        default=1.0,
+        help="Neighbor-conditioned kerning, slant, and entry/exit pull (0 disables).",
+    )
+    style.add_argument(
+        "--no-ligatures",
+        action="store_true",
+        help="Disable multi-character connected ligatures from the HandPack.",
     )
     style.add_argument(
         "--line-spacing",
         type=_positive_float,
         default=1.0,
-        metavar="MULT",
-        help="Line height multiplier (1.0 = font default).",
+        help="Multiplier on natural line height.",
     )
     style.add_argument(
         "--paper",
         choices=VALID_PAPER_STYLES,
         default="blank",
-        help="Background: 'blank' sheet, 'lined' notebook, or 'none' (transparent).",
+        help="Paper background ('blank', 'cream', 'lined', or 'none' for transparent).",
+    )
+    style.add_argument(
+        "--page",
+        choices=VALID_PAGE_PRESETS,
+        default="auto",
+        help="Page format ('auto' or print-ready 300-DPI preset: letter, a4, card-4x6, card-5x7, note).",
     )
     style.add_argument(
         "--margin",
-        type=_positive_int,
+        type=int,
         default=40,
-        metavar="PX",
-        help="Padding around the text on all sides, in pixels.",
+        help="Padding around text in pixels.",
     )
     style.add_argument(
         "--seed",
         type=int,
         default=None,
-        metavar="N",
-        help="RNG seed for reproducible output. Same text+seed+settings => "
-        "byte-identical PNG.",
+        help="RNG seed for reproducible output.",
     )
 
     parser.add_argument(
@@ -177,10 +193,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
+
     return parser
 
 
 def _read_text(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str:
+    if args.text is not None and args.input is not None:
+        parser.error("pass either positional TEXT or --input FILE, not both")
+    if args.text is None and args.input is None:
+        parser.error("no text provided — pass TEXT or --input FILE (see --help)")
+
     if args.input is not None:
         if args.input == "-":
             return sys.stdin.read()
@@ -188,10 +210,18 @@ def _read_text(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str
         if not path.is_file():
             parser.error(f"input file not found: {args.input}")
         return path.read_text(encoding="utf-8")
-    if args.text is not None:
-        return args.text
-    parser.error("no text given: pass TEXT positionally or use --input FILE")
-    raise AssertionError("unreachable")  # parser.error exits
+
+    return args.text
+
+
+def _parse_ligatures_arg(raw: Optional[str]) -> Sequence[str]:
+    if not raw:
+        return ()
+    if raw.strip().lower() == "default":
+        from .template import DEFAULT_GRID_LIGATURES
+
+        return DEFAULT_GRID_LIGATURES
+    return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -200,16 +230,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _cmd_template(raw[1:])
     if raw and raw[0] == "ingest":
         return _cmd_ingest(raw[1:])
+    if raw and raw[0] == "ingest-photo":
+        return _cmd_ingest_photo(raw[1:])
+    if raw and raw[0] == "studio":
+        return _cmd_studio(raw[1:])
     if raw and raw[0] == "render":
-        # Explicit escape so the literal words "template"/"ingest" can be rendered.
         raw = raw[1:]
 
     parser = build_parser()
     args = parser.parse_args(raw)
 
-    text = _read_text(args, parser)
+    if args.margin < 0:
+        parser.error(f"--margin must be >= 0, got {args.margin}")
 
-    # Treat --width 0 as "disable wrapping" (None inside the library).
+    text = _read_text(args, parser)
     width: Optional[int] = args.width if args.width and args.width > 0 else None
 
     config = RenderConfig(
@@ -223,6 +257,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         margin=args.margin,
         seed=args.seed,
         hand_path=args.hand,
+        coarticulation=args.coarticulation,
+        ligatures=not args.no_ligatures,
+        page=args.page,
     )
 
     try:
@@ -240,43 +277,60 @@ def _cmd_template(argv: Sequence[str]) -> int:
     p = argparse.ArgumentParser(
         prog="handwriting-generator template",
         description="Generate a printable template for capturing your handwriting. "
-        "Print it, write each character in its box (trace the faint guide or "
-        "write freely), then scan/photograph it and feed it to 'ingest'.",
+        "Use '--mode passage' for the fast 1-page natural word sheet (recommended), "
+        "or '--mode grid' for individual character/ligature boxes.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("--output", "-o", default="handwriting-template.png", metavar="PATH")
+    p.add_argument(
+        "--output", "-o", default="handwriting-template.png", metavar="PATH"
+    )
+    p.add_argument(
+        "--mode",
+        choices=("grid", "passage"),
+        default="grid",
+        help="'passage' = 1-page natural pangram & word lines; 'grid' = character boxes.",
+    )
     p.add_argument(
         "--charset",
         default=None,
-        help="Characters to capture (default: letters, digits, common punctuation).",
+        help="Characters to capture in grid mode (default: standard ASCII set).",
+    )
+    p.add_argument(
+        "--ligatures",
+        default=None,
+        metavar="LIST|default",
+        help="Extra connected pairs for grid mode (e.g. 'default' or 'th,ing,oo,ll').",
     )
     p.add_argument(
         "--samples",
         type=_positive_int,
         default=1,
-        help="Write-boxes per character; more gives more natural variation.",
+        help="Write-boxes per character in grid mode.",
     )
     p.add_argument(
-        "--font", default=None, metavar="PATH", help="Font for the faint guide glyphs."
+        "--font", default=None, metavar="PATH", help="Font for guide glyphs/labels."
     )
     args = p.parse_args(argv)
 
     from .template import DEFAULT_CHARSET, save_template
 
     charset = args.charset if args.charset is not None else DEFAULT_CHARSET
+    ligs = _parse_ligatures_arg(args.ligatures)
     try:
         w, h = save_template(
             args.output,
             charset=charset,
             samples=args.samples,
             guide_font_path=args.font,
+            ligatures=ligs,
+            mode=args.mode,
         )
     except (FileNotFoundError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"Wrote {args.output} ({w}x{h}).")
+    print(f"Wrote {args.output} ({w}x{h}) [mode={args.mode}].")
     print(
-        "Print it, write each character in its box, scan/photograph it flat, then:\n"
+        "Print it, fill it in naturally with a dark pen, photograph/scan flat, then:\n"
         "  handwriting-generator ingest --template FILLED.png --name NAME"
     )
     return 0
@@ -285,8 +339,8 @@ def _cmd_template(argv: Sequence[str]) -> int:
 def _cmd_ingest(argv: Sequence[str]) -> int:
     p = argparse.ArgumentParser(
         prog="handwriting-generator ingest",
-        description="Turn filled-in template scans into a reusable 'hand pack' of "
-        "your real glyphs, usable via --hand.",
+        description="Turn filled-in worksheet scans (passage or grid) into a "
+        "reusable HandPack usable via --hand.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument(
@@ -295,13 +349,12 @@ def _cmd_ingest(argv: Sequence[str]) -> int:
         action="append",
         required=True,
         metavar="IMG",
-        help="A filled-in, scanned template image. Repeat -t for multiple pages.",
+        help="A filled-in, scanned worksheet image. Repeat -t for multiple pages.",
     )
     p.add_argument(
         "--name",
         default=None,
-        help="Store the hand pack under this name "
-        "(~/.handwriting-generator/hands/NAME).",
+        help="Store the hand pack under ~/.handwriting-generator/hands/NAME.",
     )
     p.add_argument(
         "--out",
@@ -310,15 +363,32 @@ def _cmd_ingest(argv: Sequence[str]) -> int:
         help="Explicit output directory (overrides --name).",
     )
     p.add_argument(
+        "--mode",
+        choices=("auto", "grid", "passage"),
+        default="auto",
+        help="Worksheet layout mode ('auto' detects passage vs grid via fiducial).",
+    )
+    p.add_argument(
         "--charset",
         default=None,
-        help="Charset the template was generated with (default: the standard set).",
+        help="Charset used when generating a custom grid template.",
+    )
+    p.add_argument(
+        "--ligatures",
+        default=None,
+        metavar="LIST|default",
+        help="Ligatures used when generating a custom grid template.",
     )
     p.add_argument(
         "--samples",
         type=_positive_int,
         default=1,
-        help="Samples-per-character the template was generated with.",
+        help="Samples-per-character used when generating a grid template.",
+    )
+    p.add_argument(
+        "--merge",
+        action="store_true",
+        help="Add captured samples into an existing HandPack instead of overwriting.",
     )
     args = p.parse_args(argv)
 
@@ -334,12 +404,16 @@ def _cmd_ingest(argv: Sequence[str]) -> int:
 
     out = args.out if args.out else str(hands_dir() / args.name)
     charset = args.charset if args.charset is not None else DEFAULT_CHARSET
+    ligs = _parse_ligatures_arg(args.ligatures)
     try:
         meta = ingest(
             args.template,
             out,
             charset=charset,
             samples=args.samples,
+            ligatures=ligs,
+            mode=args.mode,
+            merge=args.merge,
             name=args.name,
         )
     except (FileNotFoundError, OSError, ValueError) as exc:
@@ -347,24 +421,153 @@ def _cmd_ingest(argv: Sequence[str]) -> int:
         return 1
 
     n_glyphs = meta.get("glyph_count", 0)
-    n_chars = len(meta.get("glyphs", {}))
-    print(f"Captured {n_glyphs} glyph(s) across {n_chars} character(s) -> {out}")
-    ref = args.name if args.name else out
-    print(f'Render with:  handwriting-generator "your text" --hand {ref}')
+    n_chars = meta.get("char_count", len(meta.get("glyphs", {})))
+    n_ligs = meta.get("ligature_count", 0)
     if n_glyphs == 0:
         print(
-            "warning: no ink detected. Use a dark pen, write inside the boxes, and "
-            "scan/photograph the sheet flat and well-lit.",
+            "error: no ink found on template (use a dark pen and bright, even light)",
             file=sys.stderr,
         )
         return 1
+    flag = args.name if args.name and not args.out else out
+    print(
+        f"Built hand pack '{meta['name']}' in {out} "
+        f"({n_glyphs} samples: {n_chars} characters, {n_ligs} connected pairs).\n"
+        f'Render with: handwriting-generator "Hello!" --hand {flag} -o out.png'
+    )
     return 0
 
 
-def run() -> None:
-    """Console-script entry point."""
+def _cmd_ingest_photo(argv: Sequence[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="handwriting-generator ingest-photo",
+        description="Extract a HandPack directly from ordinary photos/scans of "
+        "your existing handwriting (no printed worksheet required).",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    p.add_argument(
+        "--photo",
+        "-p",
+        action="append",
+        required=True,
+        metavar="IMG",
+        help="Photo or scan of handwritten text. Repeat -p for multiple photos.",
+    )
+    p.add_argument(
+        "--transcript",
+        action="append",
+        default=None,
+        help="Exact words written in the photo (repeat to match multiple -p flags).",
+    )
+    p.add_argument(
+        "--transcript-file",
+        action="append",
+        default=None,
+        metavar="FILE",
+        help="Text file containing the transcript for the photo.",
+    )
+    p.add_argument(
+        "--name",
+        default=None,
+        help="Store the hand pack under ~/.handwriting-generator/hands/NAME.",
+    )
+    p.add_argument(
+        "--out",
+        default=None,
+        metavar="DIR",
+        help="Explicit output directory (overrides --name).",
+    )
+    p.add_argument(
+        "--merge",
+        action="store_true",
+        help="Merge extracted glyphs into an existing HandPack.",
+    )
+    p.add_argument(
+        "--keep-lines",
+        action="store_true",
+        help="Disable automatic horizontal notebook ruled-line removal.",
+    )
+    args = p.parse_args(argv)
+
+    if not args.out and not args.name:
+        p.error("provide --name NAME or --out DIR")
+    if args.transcript and args.transcript_file:
+        p.error("pass either --transcript or --transcript-file, not both")
+    for ph in args.photo:
+        if not Path(ph).is_file():
+            p.error(f"photo not found: {ph}")
+
+    transcripts: Optional[List[Optional[str]]] = None
+    if args.transcript:
+        transcripts = list(args.transcript)
+    elif args.transcript_file:
+        transcripts = []
+        for tf in args.transcript_file:
+            tfp = Path(tf)
+            if not tfp.is_file():
+                p.error(f"transcript file not found: {tf}")
+            transcripts.append(tfp.read_text(encoding="utf-8"))
+
+    from .hand import hands_dir
+    from .photo_ingest import ingest_photos
+
+    out = args.out if args.out else str(hands_dir() / args.name)
+    try:
+        meta = ingest_photos(
+            args.photo,
+            out,
+            transcripts=transcripts,
+            suppress_ruled_lines=not args.keep_lines,
+            merge=args.merge,
+            name=args.name,
+        )
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    if meta.get("glyph_count", 0) == 0:
+        print(
+            "error: could not extract clean glyphs from photo(s) — supply "
+            "--transcript with the exact words on the page or use clearer lighting.",
+            file=sys.stderr,
+        )
+        return 1
+
+    flag = args.name if args.name and not args.out else out
+    print(
+        f"Extracted hand pack '{meta['name']}' in {out} "
+        f"({meta['glyph_count']} samples across {meta.get('char_count', 0)} characters "
+        f"and {meta.get('ligature_count', 0)} connected pairs from "
+        f"{meta.get('matched_words', 0)} words).\n"
+        f'Render with: handwriting-generator "Hello!" --hand {flag} -o out.png'
+    )
+    return 0
+
+
+def _cmd_studio(argv: Sequence[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="handwriting-generator studio",
+        description="Launch the local interactive Handwriting Studio web app.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    p.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address (use 0.0.0.0 or your Tailscale IP to open from your phone).",
+    )
+    p.add_argument("--port", type=_positive_int, default=8765, help="HTTP port.")
+    p.add_argument(
+        "--open",
+        action="store_true",
+        help="Open the studio URL in your default browser on launch.",
+    )
+    args = p.parse_args(argv)
+
+    from .web import serve_studio
+
+    serve_studio(host=args.host, port=args.port, open_browser=args.open)
+    return 0
+
+
+def run() -> None:  # pragma: no cover
     raise SystemExit(main())
-
-
-if __name__ == "__main__":  # pragma: no cover
-    run()
