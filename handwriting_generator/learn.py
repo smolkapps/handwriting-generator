@@ -151,11 +151,9 @@ def _read_page(
     middle = float(leans[order][np.searchsorted(np.cumsum(ink[order]), ink.sum() / 2)])
     middle = _settle_lean(middle, usual, 60)
     leans = np.clip(leans, middle - 0.12, middle + 0.12)
-    # One person writes one size on one page: find it from the fullest lines, then
-    # only look for where the baseline is on the others.
-    fullest = np.argsort(-ink)[:4]
-    fits = {i: fit_view(m, lines[i].alpha, leans[i], body_guesses(lines[i].alpha)) for i in fullest}
-    typical = float(np.median([v.x_height for v, _, _ in fits.values()]))
+    # One person writes one size on one page. Two full lines that agree settle it;
+    # the other lines then only need their baseline found.
+    fits, typical, fair = _page_size(m, lines, leans, np.argsort(-ink))
     for i, ln in enumerate(lines):
         if i in fits and 0.8 < fits[i][0].x_height / typical < 1.25:
             continue
@@ -163,31 +161,49 @@ def _read_page(
         for base, _ in body_guesses(ln.alpha):
             if all(abs(base - b) > 0.15 * typical for b in bases):
                 bases.append(base)
-        fits[i] = fit_view(m, ln.alpha, leans[i], [(b, typical) for b in bases[:4]])
+        fits[i] = fit_view(m, ln.alpha, leans[i], [(b, typical) for b in bases[:4]], enough=fair)
     where = _fill_in(_spread_words([fits[i][:2] for i in range(len(lines))], words))
-    read = []
-    for i, ln in enumerate(lines):
-        mine = [k for k, at in enumerate(where) if at == i]
-        if mine:
+    mine = {i: [k for k, at in enumerate(where) if at == i] for i in range(len(lines))}
+    read = {}
+    for i, ks in mine.items():
+        if ks:
             view = fits[i][0]
-            # Now that the words are known, other sizes are only tried if this one fits badly.
-            guesses = [(view.baseline, view.x_height * k) for k in (1.0, 0.85, 1.18)] + body_guesses(ln.alpha)[:3]
-            view, found, _ = read_line(m, ln.alpha, [words[k] for k in mine], leans[i], guesses)
-            read.append((i, mine, view, found))
+            read[i] = read_line(
+                m, lines[i].alpha, [words[k] for k in ks], leans[i], [(view.baseline, view.x_height)])
+    # A line that reads much worse than the rest probably has its size wrong. (What
+    # counts as good depends on the hand, so lines are compared with each other.)
+    usual_cost = float(np.median([cost for _, _, cost in read.values()])) if len(read) > 3 else 0.0
+    for i, (view, _, cost) in list(read.items()):
+        if cost > max(0.75, 1.3 * usual_cost):
+            others = [(view.baseline, view.x_height * k) for k in (0.8, 1.25)] + body_guesses(lines[i].alpha)[:3]
+            again = read_line(m, lines[i].alpha, [words[k] for k in mine[i]], leans[i], others)
+            if again[2] < cost - 0.05:
+                read[i] = again
     if not read:
         return [], words
     # Lines on one page share a pen, and differ in size far less than one line's
     # few letters suggest, so mostly trust the page.
-    pen = float(np.median([pen_width(lines[i].alpha) for i, *_ in read]))
-    page_size = float(np.median([v.x_height for _, _, v, _ in read]))
+    pen = float(np.median([pen_width(lines[i].alpha) for i in read]))
+    page_size = float(np.median([view.x_height for view, _, _ in read.values()]))
     made: List[NewWord] = []
     seen = set()
-    for i, mine, view, found in read:
+    for i, (view, found, _) in read.items():
         size = page_size * (view.x_height / page_size) ** 0.35
         new = _file_line(lines[i].alpha, view, found, i, size, pen)
         made += [w for _, w in new]
-        seen |= {mine[k] for k, _ in new}
+        seen |= {mine[i][k] for k, _ in new}
     return made, [w for k, w in enumerate(words) if k not in seen]
+
+
+def _page_size(m: LetterModel, lines: List[Line], leans: np.ndarray, fullest: np.ndarray):
+    """``(readings so far, usual x-height, cost of a fair reading)`` for a page."""
+    fits: Dict[int, Tuple[View, Reading, float]] = {}
+    for i in fullest[:4]:
+        fits[int(i)] = fit_view(m, lines[i].alpha, leans[i], body_guesses(lines[i].alpha))
+        sizes = [v.x_height for v, _, _ in fits.values()]
+        if len(sizes) == 2 and max(sizes) < 1.15 * min(sizes):
+            break
+    return fits, float(np.median(sizes)), 1.1 * float(np.median([cost for _, _, cost in fits.values()]))
 
 
 def _spread_words(lines: Sequence[Tuple[View, Reading]], words: List[str]) -> List[Optional[int]]:

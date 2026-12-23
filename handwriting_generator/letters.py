@@ -38,6 +38,13 @@ class LetterModel:
             }
             self.classes = str(z["classes"])
         self.index = {ch: i for i, ch in enumerate(self.classes)}
+        # The first layer with its input scaling folded in, laid out so one matrix
+        # product covers every slice position (see Reading._pieces).
+        scaled = self.w["f1"] / self.w["sd"][:, None]
+        slices, hidden = INSIDE + 2, scaled.shape[1]
+        by_slice = scaled[:-1].reshape(slices, -1, hidden)
+        layer = np.ascontiguousarray(by_slice.transpose(1, 0, 2).reshape(by_slice.shape[1], slices * hidden))
+        self.first = (layer, self.w["g1"] - self.w["mu"] @ scaled)
         # Pairs that differ only by size or context, like "o" and "O" and "0".
         self.alike = {c: [self.index[o] for g in _ALIKE if c in g for o in g if o in self.index] or [i]
                       for c, i in self.index.items()}
@@ -92,15 +99,37 @@ class Reading:
         return parts[0] if len(parts) == 1 else np.concatenate(parts)
 
     def _pieces(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        """Score nearby pieces together.
+
+        The first layer weighs averages over slices of a piece, and an average is a
+        difference of two running totals. So the totals are put through the layer
+        once per column here, and each piece only has to look up its slices' ends.
+        """
         width = np.maximum(b - a, 1e-3)
-        edges = a[:, None] + width[:, None] * (np.arange(INSIDE + 1) / INSIDE)
-        inside = np.diff(self._sum_to(edges), axis=1) / (width / INSIDE)[:, None, None].astype(np.float32)
-        before = (self._sum_to(a) - self._sum_to(a - AROUND)) / AROUND
-        after = (self._sum_to(b + AROUND) - self._sum_to(b)) / AROUND
-        x = np.concatenate([before[:, None], inside, after[:, None]], 1).reshape(len(a), -1)
-        x = np.concatenate([x, np.log(width / UNIT)[:, None]], 1).astype(np.float32)
+        inner = a[:, None] + width[:, None] * (np.arange(INSIDE + 1) / INSIDE)
+        start = np.concatenate([(a - AROUND)[:, None], inner[:, :-1], b[:, None]], 1)
+        stop = np.concatenate([a[:, None], inner[:, 1:], (b + AROUND)[:, None]], 1)
+        size = np.full((len(a), INSIDE + 2), AROUND)
+        size[:, 1:-1] = (width / INSIDE)[:, None]
+
+        last = len(self._total) - 1
+        lo = int(np.clip(np.floor(start.min()), 0, last - 1))
+        hi = int(np.clip(np.ceil(stop.max()) + 1, lo + 1, last))
+        layer, shift = self.model.first
+        local = self._total[lo: hi + 1] - self._total[lo]
+        seen = (local @ layer).reshape(hi + 1 - lo, INSIDE + 2, -1)
+
+        def upto(x: np.ndarray) -> np.ndarray:
+            x = np.clip(x, 0.0, last) - lo
+            i = np.clip(x.astype(np.int64), 0, hi - lo - 1)
+            f = (x - i)[..., None].astype(np.float32)
+            k = np.arange(INSIDE + 2)
+            return seen[i, k] * (1.0 - f) + seen[i + 1, k] * f
+
+        slices = (upto(stop) - upto(start)) / size[..., None].astype(np.float32)
         w = self.model.w
-        hidden = np.maximum((x - w["mu"]) / w["sd"] @ w["f1"] + w["g1"], 0.0)
+        wide = np.log(width / UNIT).astype(np.float32)[:, None] * (w["f1"][-1] / w["sd"][-1])
+        hidden = np.maximum(slices.sum(1) + wide + shift, 0.0)
         return _log_softmax(hidden @ w["f2"] + w["g2"])
 
     def cuts(self, x: np.ndarray) -> np.ndarray:
