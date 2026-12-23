@@ -14,6 +14,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 NOBODY = 255
+STAND_IN = "\0"  # takes the place of ink that belongs to no letter of the text
 _INK = 0.12
 _EIGHT = np.ones((3, 3), bool)
 _TALL = frozenset("bdfhklt" "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "0123456789" "!?()&@#/$%'\"")
@@ -48,7 +49,7 @@ def owners(
         _claim(out, mask, 0, top, top, text, centres, baseline, x_height, lean, above=True)
     if bottom < h:
         _claim(out, mask, bottom, h, bottom - 1, text, centres, baseline, x_height, lean, above=False)
-    _return_fragments(out, n)
+    _return_fragments(out, text)
     return out
 
 
@@ -70,14 +71,15 @@ def _reach(piece: np.ndarray, marks: np.ndarray) -> np.ndarray:
         marks = grown
 
 
-def _return_fragments(out: np.ndarray, n: int) -> None:
+def _return_fragments(out: np.ndarray, text: str) -> None:
     """Give bits cut off from their letter to the neighbour they're still part of.
 
     A steep connecting stroke runs nearly along the split and can cross it more
-    than once, which leaves slivers of one letter filed under the other.
+    than once, which leaves slivers of one letter filed under the other. What a
+    stand-in holds stays there: it was set aside on purpose.
     """
-    for i, box in enumerate(ndi.find_objects((out + 1).astype(np.int32) * (out != NOBODY), n)):
-        if box is None:
+    for i, box in enumerate(ndi.find_objects((out + 1).astype(np.int32) * (out != NOBODY), len(text))):
+        if box is None or text[i] == STAND_IN:
             continue
         rows = slice(max(0, box[0].start - 1), box[0].stop + 1)
         cols = slice(max(0, box[1].start - 1), box[1].stop + 1)
@@ -123,8 +125,9 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
         if votes:
             share = np.bincount(votes, minlength=len(text)).astype(float)
             fits = _TALL if above else _TAILED
-            likely = [i for i in np.nonzero(share)[0] if text[i] in fits]
-            allowed = np.array(likely or np.nonzero(share)[0])
+            allowed = np.array([i for i in np.nonzero(share)[0] if text[i] in fits])
+            if not len(allowed):
+                continue  # none of them reaches this far, so nobody gets more than is beside them
             if len(allowed) == 1:
                 # Only one of them is a letter that reaches up (or down) here.
                 here[piece] = allowed[0]
@@ -146,10 +149,18 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
 _PARTS = frozenset("ij!?:;%\"=")  # letters made of pieces that don't touch
 
 
-def drop_crumbs(owner: np.ndarray, text: str, baseline: float, x_height: float) -> None:
+def drop_crumbs(
+    owner: np.ndarray, text: str, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
+) -> None:
     """Disown bits that can't belong to their letter: tails from the line above,
     stray dots, leftovers of ruling. Strokes that nearly touch are kept.
     """
+    ys, xs = np.nonzero(owner != NOBODY)
+    mine, edge = owner[ys, xs], np.asarray(cuts, np.float64)
+    upright = xs + 0.5 - lean * (baseline - ys - 0.5)
+    # The bar of a "T" may reach over its neighbours, but nothing reaches further.
+    far = np.maximum(edge[mine] - upright, upright - edge[mine + 1]) > 2.0 * x_height
+    owner[ys[far], xs[far]] = NOBODY
     near = max(1, int(round(0.16 * x_height)))
     for i, box in enumerate(ndi.find_objects((owner + 1).astype(np.int32) * (owner != NOBODY), len(text))):
         if box is None:
@@ -293,4 +304,4 @@ def _runs(on: np.ndarray):
     return list(zip(np.nonzero(edge == 1)[0], np.nonzero(edge == -1)[0]))
 
 
-__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "shape"]
+__all__ = ["BODY", "NOBODY", "STAND_IN", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "shape"]

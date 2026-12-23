@@ -16,7 +16,7 @@ from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
-from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, shape
+from .split import NOBODY, STAND_IN, body, describe_joins, drop_crumbs, owners, profile, shape
 
 _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
@@ -252,7 +252,7 @@ def _file_line(
     for k, (f, span) in enumerate(zip(matches, spans)):
         if k == 0 or span[0] - spans[k - 1][-1] > 0.9 * size:
             left = -1e6 if k == 0 else spans[k - 1][-1] + 0.3 * size
-            text += "\0"
+            text += STAND_IN
             cuts.append(left)
             cuts.append(span[0] - (0.35 if k else 0.5) * size)
         else:
@@ -260,12 +260,12 @@ def _file_line(
         first.append(len(text))
         text += f.text
         cuts += span[1:-1]
-    text += "\0"
+    text += STAND_IN
     cuts += [spans[-1][-1] + 0.5 * size, 1e6]
     if len(text) >= NOBODY:
         return []
     owner = owners(ink, text, cuts, base, size, tilt)
-    drop_crumbs(owner, text, base, size)
+    drop_crumbs(owner, text, cuts, base, size, tilt)
     made: List[Tuple[int, NewWord]] = []
     edges = []
     for k, (f, span) in enumerate(zip(matches, spans)):

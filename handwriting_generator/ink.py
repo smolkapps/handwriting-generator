@@ -414,8 +414,28 @@ def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.
     score = near + 0.25 * weight
     share = score.max(1) / np.maximum(score.sum(1), 1e-6)
     # Two lines really touching: divide that piece where the lines divide.
-    out[ys, xs] = np.where((share < 0.72)[piece], nearest, score.argmax(1)[piece])
+    shared = share < 0.72
+    out[ys, xs] = np.where(shared[piece], nearest, score.argmax(1)[piece])
+    _return_ends(out, page, centres, pitch, shared[labels] & (labels > 0))
     return out
+
+
+def _return_ends(out: np.ndarray, page: np.ndarray, centres: np.ndarray, pitch: float, shared: np.ndarray) -> None:
+    """Give the end of a tail or loop, cut off where two lines divide, back to its line."""
+    for odd in (0, 1):  # neighbouring lines take turns, so their pieces stay apart
+        labels, count = ndi.label(shared & (out > 0) & (out % 2 == odd), np.ones((3, 3)))
+        if not count:
+            continue
+        ys, xs = np.nonzero(labels)
+        piece, line, ink = labels[ys, xs], out[ys, xs].astype(np.int64), page[ys, xs]
+        body = np.abs(ys - centres[line - 1, xs]) < 0.24 * pitch
+        total = np.bincount(piece, weights=ink, minlength=count + 1)
+        inside = np.bincount(piece, weights=ink * body, minlength=count + 1)
+        around = np.pad(out, ((1, 1), (0, 0)))
+        above, below = (np.bincount(piece[(beside == line + step) & (beside > 0)], minlength=count + 1)
+                        for step, beside in ((-1, around[ys, xs]), (1, around[ys + 2, xs])))
+        step = np.where(above >= below, -1, 1) * ((inside < 0.15 * total) & (above + below > 0))
+        out[ys, xs] = line + step[piece]
 
 
 def _straighten(ink: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Line]:
