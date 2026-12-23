@@ -204,22 +204,28 @@ def _any_letters(reading: Reading, view: np.ndarray) -> float:
 
 def read_line(
     model: LetterModel, alpha: np.ndarray, words: Sequence[str], lean: float,
-    guesses: Sequence[Tuple[float, float]], rounds: int = 3, good: float = 0.75,
+    guesses: Sequence[Tuple[float, float]], usual: Optional[float] = None, rounds: int = 3, good: float = 0.75,
 ) -> Tuple[View, List[Optional[Match]], float]:
     """Align ``words`` to a line whose size and baseline are only roughly known.
 
     ``guesses`` are possible ``(baseline, x_height)`` pairs. The wrong size makes
     letters unrecognisable, so the reading with the lowest cost is the right one;
-    it is then polished by measuring the letters it found. Returns the view, the
-    matches, and the average cost per letter (under about 1 is a sound reading).
+    it is then polished by measuring the letters it found. ``usual`` is the size
+    this person tends to write at, which settles words like "over" that would look
+    fine at several sizes. Returns the view, the matches, and the average cost per
+    letter (under about 1 is a sound reading).
     """
     letters = max(1, sum(len(w) for w in words))
+
+    def price(view: View, total: float) -> float:
+        return total / letters + (0.0 if usual is None else 0.9 * abs(np.log(view.x_height / usual)))
+
     tried = []
     for base, height in guesses:
         view = look(alpha, base, height, lean)
         found, cost = align(model.read(view.image), view.image, words)
-        tried.append((cost / letters, view, found))
-        if cost / letters < good:
+        tried.append((price(view, cost), view, found))
+        if tried[-1][0] < good:
             break
     tried.sort(key=lambda t: t[0])
     best = tried[0]
@@ -231,9 +237,9 @@ def read_line(
                 break
             view = look(alpha, fixed[0], fixed[1], lean)
             found, total = align(model.read(view.image), view.image, words)
-            if total / letters >= best[0] - 1e-6:
+            if price(view, total) >= best[0] - 1e-6:
                 break
-            best = (total / letters, view, found)
+            best = (price(view, total), view, found)
         if best[0] < good:
             break
     return best[1], best[2], best[0]

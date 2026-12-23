@@ -67,6 +67,7 @@ def learn_strokes(
     """
     report, new = LearnReport(), []
     usual = _usual_lean(hand)
+    sizes = [w.x_height for w in hand.words if hand.sources.get(w.source, {}).get("kind") == "screen"][-40:]
     for entry in words:
         text = clean_text(str(entry["text"])).strip()
         drawn = _draw_strokes(entry)
@@ -76,10 +77,16 @@ def learn_strokes(
         ink, base, x_height = drawn
         tilt = _settle_lean(lean(ink), usual, len(text))
         guesses = [(base, x_height), (base, 0.75 * x_height), (base, 1.3 * x_height), *body_guesses(ink)]
-        view, found, _ = read_line(model(), ink, [text], tilt, guesses)
-        made = _file_line(ink, view, found, 0, view.x_height, pen_width(ink))
+        size = float(np.median(sizes)) if len(sizes) >= 3 else x_height
+        view, found, _ = read_line(model(), ink, [text], tilt, guesses, usual=size)
+        if len(sizes) >= 3:  # one word says little about size next to all the others
+            size *= (view.x_height / size) ** 0.4
+        else:
+            size = view.x_height
+        made = _file_line(ink, view, found, 0, size, pen_width(ink))
         if made:
             new += [w for _, w in made]
+            sizes.append(view.x_height)
         else:
             report.skipped.append({"text": text, "reason": "The letters couldn't be told apart."})
     report.added = hand.add_words("screen", new, source=source)

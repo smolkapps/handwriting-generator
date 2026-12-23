@@ -2,7 +2,7 @@
 
 import { api, isAbort, urls } from "../api.js";
 import { Cropper, turned } from "../cropper.js";
-import { debounce, h, replace } from "../dom.js";
+import { h, replace } from "../dom.js";
 import { count } from "../handwriting.js";
 import { saveFile } from "../save-file.js";
 import { device, session } from "../session.js";
@@ -182,7 +182,7 @@ export async function photoWriting({ hand, way, showResult }) {
     const area = h("textarea", {
       rows: 12, spellcheck: "false", autocapitalize: "off", autocomplete: "off",
       value: draft.text ?? passage,
-      oninput: debounce(() => save({ text: area.value }), 200),
+      oninput: () => save({ text: area.value }),
       onselect: follow, onclick: follow, onkeyup: follow,
     });
     // Keep the photo near the line being checked.

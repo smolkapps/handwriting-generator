@@ -1,0 +1,227 @@
+"""Learning puts the right ink under the right letter, joined or not.
+
+Version 0.3 counted how many letters it had stored, and passed while filing them
+under the wrong names. So these compare every split with where the letter really
+was when it was written.
+"""
+
+from __future__ import annotations
+
+import io
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from handwriting_generator import learn_photo, learn_sheet, learn_strokes
+from handwriting_generator.errors import HandwritingError, UnreadableImage
+from handwriting_generator.hand import LOWER, HandStore
+from handwriting_generator.learn import clean_text, edit_word
+from handwriting_generator.photo import _in_reading_order
+from handwriting_generator.sheet import _CORNERS, LINES, _perspective, sheet_pdf
+from handwriting_generator.style import traits
+
+from . import pens
+
+ALL = " ".join(pens.PANGRAMS)
+
+
+@pytest.fixture
+def hand(tmp_path):
+    return HandStore(tmp_path).create("Test hand")
+
+
+def misplaced(words, style):
+    """Splits between letters that are over a third of an x-height from the truth."""
+    wrong = []
+    for w in words:
+        if len(w.text) < 2:
+            continue
+        truth = pens.splits(w.text, style, w.slant)
+        found = np.array(w.cuts) / w.x_height
+        # Line the two up; how big the letters are is judged elsewhere.
+        scale, shift = np.polyfit(truth, found, 1) if len(w.text) > 2 else (1.0, float((found - truth).mean()))
+        assert 0.8 < scale < 1.25, f"{w.text} came out {scale:.2f} times its real size"
+        off = np.abs(found - scale * truth - shift)[1:-1]
+        wrong += [f"{w.text}|{i + 1}" for i in np.nonzero(off > 0.34)[0]]
+    return wrong
+
+
+@pytest.mark.parametrize("style", ["cursive", "print"])
+def test_a_page_is_split_where_its_letters_really_are(hand, style):
+    report = learn_photo(hand, pens.photo(pens.PANGRAMS, style), ALL)
+    assert [w.text for w in report.added] == ALL.split()
+    assert not report.skipped
+    letters = sum(len(w.text) for w in report.added)
+    assert len(misplaced(report.added, style)) <= 0.03 * letters
+    assert all(hand.coverage()[c] for c in LOWER)
+    assert traits(hand)["looks"] == style
+
+
+@pytest.mark.parametrize("style", ["cursive", "print"])
+def test_words_written_on_screen(hand, style):
+    words = ALL.split()
+    for text in words:
+        report = learn_strokes(hand, [pens.entry(text, style)])
+        assert [w.text for w in report.added] == [text], report.skipped
+    assert len(misplaced(hand.words, style)) <= 0.04 * sum(map(len, words))
+    assert traits(hand)["looks"] == style
+
+
+def test_a_word_far_off_the_guide_lines_still_works(hand):
+    """People ignore guide lines: half as big again, and drifting well above them."""
+    entry = pens.entry("quickly", x_height=96, baseline=150)
+    entry.update(x_height=64, baseline=210)
+    assert [w.text for w in learn_strokes(hand, [entry]).added] == ["quickly"]
+    word = hand.words[0]
+    assert not misplaced([word], "cursive")
+
+
+def test_line_breaks_in_the_text_do_not_matter(hand):
+    """Someone copying a passage starts new lines wherever their paper runs out."""
+    words = ALL.split()
+    lines = [" ".join(words[i: i + 4]) for i in range(0, len(words), 4)]
+    report = learn_photo(hand, pens.photo(lines), "\n".join(pens.PANGRAMS))
+    assert [w.text for w in report.added] == words
+
+
+def test_words_that_are_not_on_the_page_are_reported_not_invented(hand):
+    text = ALL.replace("lazy dogs", "lazy PURPLE HIPPOPOTAMUS dogs")
+    report = learn_photo(hand, pens.photo(pens.PANGRAMS), text)
+    assert {s["text"] for s in report.skipped} >= {"PURPLE", "HIPPOPOTAMUS"}
+    assert [w.text for w in report.added if w.status == "ok"] == ALL.split()
+
+
+def test_a_dim_tilted_photo_of_ruled_paper(hand):
+    page = np.asarray(pens.page(pens.PANGRAMS), np.float32).copy()
+    pitch = int(3.6 * 34)
+    for y in range(80 + pitch, page.shape[0], pitch):  # letters sit right on the rules
+        page[y: y + 3] = np.minimum(page[y: y + 3], 185.0)
+    page *= np.linspace(1.0, 0.55, page.shape[1])[None]
+    page += np.random.default_rng(1).normal(0, 3, page.shape)
+    photo = Image.fromarray(np.clip(page, 0, 255).astype(np.uint8)).rotate(3, expand=True, fillcolor=70)
+    buf = io.BytesIO()
+    photo.save(buf, format="JPEG", quality=80)
+    report = learn_photo(hand, buf.getvalue(), ALL)
+    learned = [w for w in report.added if w.status == "ok"]
+    assert len(learned) >= 19  # of 21
+    assert len(misplaced(learned, "cursive")) <= 0.06 * sum(len(w.text) for w in learned)
+    # The rules are gone from the ink: no letter kept a long flat line.
+    assert max(w.ink_width for w in map(_measured, [(hand, w) for w in learned])) < 1.25
+
+
+class _measured:
+    def __init__(self, pair):
+        hand, word = pair
+        self.ink_width = hand.ink(word).shape[1] / word.x_height / (np.ptp(pens.splits(word.text, "cursive", word.slant)) + 0.8)
+
+
+def test_tails_and_dots_go_with_their_own_letter(hand):
+    """A straight cut would leave the sweep of a "y" under the letter before it."""
+    from handwriting_generator.split import owners
+
+    learn_photo(hand, pens.photo(pens.PANGRAMS), ALL)
+    for text, index in (("lazy", 3), ("lazy", 2), ("quick", 0), ("jumps", 0), ("dogs", 2)):
+        w = next(w for w in hand.words if w.text == text)
+        owner = owners(hand.ink(w) / 255.0, w.text, w.cuts, w.baseline, w.x_height, w.slant)
+        below = owner[int(w.baseline + 0.5 * w.x_height):]
+        under = below[(below != 255) & (np.isin(below, [i for i, c in enumerate(text) if c in "gjpqyz"]))]
+        assert (under == index).sum() > 20, f"{text[index]} in {text} lost its tail"
+        strangers = below[(below != 255) & ~np.isin(below, [i for i, c in enumerate(text) if c in "gjpqyzf"])]
+        assert len(strangers) < 0.05 * max(1, len(under))
+    w = next(w for w in hand.words if w.text == "quick")
+    owner = owners(hand.ink(w) / 255.0, w.text, w.cuts, w.baseline, w.x_height, w.slant)
+    dot = owner[: int(w.baseline - 1.4 * w.x_height)]
+    assert (dot == 2).any(), "the dot belongs to the i"
+
+
+@pytest.mark.parametrize("bad,problem", [
+    (np.full((400, 600), 250, np.uint8), "No writing"),
+    (np.full((400, 600), 3, np.uint8), "No writing"),
+    (np.random.default_rng(0).integers(200, 255, (400, 600), np.uint8), None),
+])
+def test_photos_without_writing_say_so(hand, bad, problem):
+    buf = io.BytesIO()
+    Image.fromarray(bad).save(buf, format="PNG")
+    with pytest.raises(HandwritingError, match=problem):
+        learn_photo(hand, buf.getvalue(), "hello there")
+    assert hand.words == []
+
+
+def test_scribbles_are_not_learned_as_words(hand):
+    rng = np.random.default_rng(3)
+    walk = np.cumsum(rng.normal(0, 14, (160, 2)), 0) + [300, 200]
+    scribble = [[float(x), float(y), i * 8, 0.5] for i, (x, y) in enumerate(walk)]
+    report = learn_strokes(hand, [{"text": "beautiful", "baseline": 210, "x_height": 64, "pen": 6, "strokes": [scribble]}])
+    assert not [w for w in report.added if w.status == "ok"]
+    dot = {"text": "i", "baseline": 210, "x_height": 64, "pen": 6, "strokes": [[[5.0, 5.0, 0, 0.5]]]}
+    assert learn_strokes(hand, [dot]).skipped == [{"text": "i", "reason": "Nothing was written."}]
+
+
+def test_a_single_tap_dots_an_i(hand):
+    entry = pens.entry("dig", "print")
+    entry["strokes"] = [s if len(s) > 14 else [s[len(s) // 2]] for s in entry["strokes"]]
+    assert [w.text for w in learn_strokes(hand, [entry]).added] == ["dig"]
+
+
+def test_corrections_are_trusted_and_saved(hand):
+    learn_strokes(hand, [pens.entry("brown")])
+    word = hand.words[0]
+    moved = [c + (3.0 if 0 < i < 5 else 0.0) for i, c in enumerate(word.cuts)]
+    fixed = edit_word(hand, word.id, cuts=moved)
+    assert fixed.status == "ok" and fixed.cuts == pytest.approx(moved, abs=0.01)
+    renamed = edit_word(hand, word.id, text="broom")
+    assert renamed.text == "broom" and len(renamed.cuts) == 6
+    for nonsense in ([0, 1], [5, 4, 3, 2, 1, 0], [0, 1, 2, 3, 4, 1e9]):
+        with pytest.raises(HandwritingError):
+            edit_word(hand, word.id, cuts=nonsense)
+    with pytest.raises(HandwritingError):
+        edit_word(hand, word.id, text="two words")
+
+
+def test_typed_text_is_matched_to_what_a_pen_writes():
+    assert clean_text("\u201cIt\u2019s\u201d \u2014 done\u2026") == '"It\'s" - done...'
+    assert clean_text("a\u00a0b\r\nc\x00") == "a b\nc"
+
+
+# -- the printed sheet --------------------------------------------------------------------
+
+
+def _filled_sheet():
+    pdfium = pytest.importorskip("pypdfium2")
+    from handwriting_generator.learn import _draw_strokes
+
+    page = pdfium.PdfDocument(sheet_pdf("cursive"))[0].render(scale=200 / 72).to_pil().convert("L")
+    page = np.asarray(page, np.float32).copy()
+    for i, line in enumerate(LINES):
+        strokes = pens.write(line, "print", x_height=24, baseline=0, left=0, seed=i)
+        ink, base, _ = _draw_strokes({"strokes": strokes, "x_height": 24, "baseline": 0, "pen": 3.2})
+        small = Image.fromarray(ink).resize((ink.shape[1] // 2, ink.shape[0] // 2), Image.BOX)
+        ink, y = np.asarray(small), int(215 + 232 * i + 158 - base / 2)
+        page[y: y + ink.shape[0], 120: 120 + ink.shape[1]] *= 1 - 0.85 * ink[:, : page.shape[1] - 120]
+    return Image.fromarray(page.astype(np.uint8))
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180])
+def test_a_filled_sheet_reads_back_from_any_side(hand, turn):
+    sheet = _filled_sheet()
+    seen_at = [(190, 160), (1790, 240), (1870, 2440), (120, 2370)]
+    corners = np.array([(0, 0), (1700, 0), (1700, 2200), (0, 2200)], float)
+    photo = sheet.transform((2000, 2600), Image.PERSPECTIVE, _perspective(seen_at, corners), Image.BICUBIC, fillcolor=60)
+    buf = io.BytesIO()
+    photo.rotate(turn, expand=True).save(buf, format="JPEG", quality=88)
+    report = learn_sheet(hand, buf.getvalue())
+    assert len(report.added) >= 0.9 * len(" ".join(LINES).split())
+    assert len(misplaced(report.added, "print")) <= 0.03 * sum(len(w.text) for w in report.added)
+    assert next(iter(hand.sources.values()))["kind"] == "sheet"
+
+
+def test_a_photo_without_the_corner_marks_is_explained(hand):
+    assert len(_CORNERS) == 4
+    with pytest.raises(UnreadableImage, match="corner marks"):
+        learn_sheet(hand, pens.photo(pens.PANGRAMS))
+
+
+def test_recognised_fragments_come_out_in_reading_order():
+    found = [(0.31, 0.5, 0.05, "world"), (0.10, 0.1, 0.05, "Dear"), (0.30, 0.1, 0.05, "hello"), (0.11, 0.6, 0.05, "Sam,")]
+    assert _in_reading_order(found) == "Dear Sam,\nhello world"

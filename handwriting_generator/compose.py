@@ -26,7 +26,7 @@ from scipy import ndimage as ndi
 from .fonts import default_font_path
 from .hand import Hand, Word
 from .ink import pen_width
-from .split import BODY, NOBODY, PROFILE_ROWS, body, clearance, owners, profile
+from .split import BODY, NOBODY, PROFILE_ROWS, PROFILE_TOP, body, clearance, owners, profile
 
 HOP = 0.55  # price of leaving a written word mid-way
 TIRED = 1.7  # price of a letter used just now, fading over the next line or so
@@ -251,21 +251,12 @@ class Scribe:
                 continue
             a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
             right, left = self.outline(prev)[1] - prev.width, self.outline(piece)[0]
-            room = clearance(right, left)
-            if joined_out or joined_in:
-                # One loose end: run it into the other letter's ink.
-                level = int((2.6 - (out if joined_out else into)[0]) * 10)
-                band = slice(max(0, level - 3), level + 4)
-                near, far = right[band], left[band]
-                touch = (far[np.isfinite(far)].min(initial=np.inf)) - (near[np.isfinite(near)].max(initial=-np.inf))
-                want = -0.04 - touch if np.isfinite(touch) else -room
-                piece.x = x + max(want, -0.12 - room)
+            if self.words and self.join_chance(a, b) > 0.5:
+                height = out[0] if joined_out else into[0] if joined_in else None
+                piece.x = x + _run_into(right, left, height)
             else:
-                if self.words and self.join_chance(a, b) > 0.5:
-                    # They'd be joined, so let the bodies touch and loops overlap.
-                    piece.x = x - 0.05 - clearance(right, left, BODY)
-                else:
-                    piece.x = x + self._gap(a, b) + 0.05 * variation * float(rng.normal()) - room
+                gap = self._gap(a, b) + 0.05 * variation * float(rng.normal())
+                piece.x = x + gap - clearance(right, left)
         sides = [(left + p.x, right + p.x) for p in pieces for left, right in [self.outline(p)]]
         if not sides:
             nothing = np.full(PROFILE_ROWS, np.inf)
@@ -348,6 +339,24 @@ def _oddness(shapes: List[List[float]]) -> np.ndarray:
     worst = np.sort(off, 1)[:, -3:].mean(1)
     cost[known] = np.clip(0.9 * (worst - 1.4), 0.0, 4.0)
     return cost
+
+
+def _run_into(right: np.ndarray, left: np.ndarray, height: Optional[float]) -> float:
+    """Where a letter goes so the stroke before it runs into its ink.
+
+    For letters this person would join but which were never seen joined on this
+    side, such as one only written at the start of a word.
+    """
+    if height is None:  # the last stroke reaches furthest right at its tip
+        row = BODY.start + int(np.argmax(right[BODY]))
+    else:
+        row = int((PROFILE_TOP - height) * 10)
+    band = slice(max(0, row - 2), row + 3)
+    tip, ink = right[band].max(initial=-np.inf), left[band].min(initial=np.inf)
+    least = -clearance(right, left, BODY)
+    if not np.isfinite(tip) or not np.isfinite(ink):
+        return least - 0.06
+    return float(max(tip - ink - 0.08, least - 0.45))
 
 
 def _slide(out_height, out_slope, in_height, in_slope):

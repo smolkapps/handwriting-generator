@@ -75,6 +75,26 @@ def write(
     return out
 
 
+def splits(text: str, style: str = "cursive", lean: float = 0.0) -> np.ndarray:
+    """Where each letter of a word really starts and ends, in x-heights.
+
+    A split is halfway between one letter's ink and the next one's, looking only
+    at the height of an "x", with the writing stood upright by ``lean``.
+    """
+    unit, x, spans = _X_HEIGHT[style], 0.0, []
+    for ch in text:
+        (lo, hi), strokes = _glyphs(style)[ch]
+        points = np.concatenate([np.stack([np.interp(np.linspace(0, len(s) - 1, 12 * len(s)), np.arange(len(s)), s[:, k])
+                                           for k in (0, 1)], 1) for s in strokes])
+        up = (_BASE - points[:, 1]) / unit
+        across = x + (points[:, 0] - lo) / unit - lean * up
+        body = (up > -0.1) & (up < 1.1)
+        spans.append((across[body].min(), across[body].max()) if body.any() else (across.min(), across.max()))
+        x += (hi - lo) / unit
+    inner = [0.5 * (a[1] + b[0]) for a, b in zip(spans, spans[1:])]
+    return np.array([spans[0][0], *inner, spans[-1][1]])
+
+
 def entry(text: str, style: str = "cursive", **kw) -> dict:
     """One word as ``POST /api/hands/{id}/strokes`` expects it."""
     x_height, baseline = kw.setdefault("x_height", 64.0), kw.setdefault("baseline", 210.0)
@@ -98,4 +118,4 @@ def photo(lines, style: str = "cursive", fmt: str = "PNG", **kw) -> bytes:
     return buf.getvalue()
 
 
-__all__: Tuple[str, ...] = ("PANGRAMS", "entry", "page", "photo", "write")
+__all__: Tuple[str, ...] = ("PANGRAMS", "entry", "page", "photo", "splits", "write")
