@@ -21,6 +21,6 @@ export async function handsView() {
             : h("span", { class: "blank-line" })),
           h("span", { class: "hand-name" }, hand.name),
           h("span", { class: "muted" }, facts(hand)))))),
-      h("div", { class: "aside-action" }, importPicker())),
+      h("div", { class: "aside-action" }, importPicker(hands.map((hand) => hand.name)))),
   };
 }

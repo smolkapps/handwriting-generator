@@ -4,7 +4,9 @@ import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { go, link } from "../router.js";
 import { session } from "../session.js";
-import { button, field, whileBusy } from "../ui.js";
+import { forgetQueues } from "../stroke-queue.js";
+import { keptDetails } from "../kept.js";
+import { button, field, linkButton, whileBusy } from "../ui.js";
 
 const MIN_PASSWORD = 10;
 
@@ -72,8 +74,23 @@ export function signInForm({ again, onDone }) {
   });
 }
 
+/** An invite makes a new, empty account, which looks like lost work to someone who already has one. */
+function alreadyIn(account) {
+  return {
+    title: "You already have an account",
+    el: h("div", { class: "page narrow entry" },
+      h("h1", { tabindex: "-1" }, "You already have an account"),
+      h("p", { class: "lead" }, `You are signed in as ${account.email}. To create another account, sign out on the Account page first, then open the invite again.`),
+      h("div", { class: "actions" }, linkButton("Go to handwritings", link("hands"), { kind: "primary" }), linkButton("Account", link("account")))),
+  };
+}
+
 export async function joinView({ token = "" }) {
-  const name = field("Your name", h("input", { type: "text", autocomplete: "name", maxlength: 80 }));
+  const me = await api.me(); // this tab may not know yet that it was signed out
+  if (me.account) return alreadyIn(me.account);
+  forgetQueues(); // words the last person wrote must not go to the new account
+  session.me = me;
+  const name = field("Your name (optional)", h("input", { type: "text", autocomplete: "name", maxlength: 80 }));
   const who = email();
   const password = newPassword();
   return {
@@ -91,7 +108,7 @@ export async function joinView({ token = "" }) {
         });
         go("#/", { replace: true });
       },
-      footer: h("p", { class: "aside-action muted" }, "Already have an account? ", h("a", { href: "#/" }, "Sign in")),
+      footer: [keptDetails(), h("p", { class: "aside-action muted" }, "Already have an account? ", h("a", { href: "#/" }, "Sign in"))],
     }),
   };
 }

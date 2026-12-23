@@ -12,6 +12,8 @@ import {
   toastError, whileBusy,
 } from "../ui.js";
 
+const KINDS = { photo: "Photo", sheet: "Printed sheet", screen: "Written on a screen" };
+
 const GROUPS = [
   ["Lowercase", /[a-z]/], ["Capitals", /[A-Z]/], ["Numbers", /[0-9]/], ["Punctuation", /[^a-zA-Z0-9]/],
 ];
@@ -26,7 +28,7 @@ export async function handView({ id }) {
 
   const add = linkButton("Add writing", link("hands", id, "add"), { kind: isUsable(hand) ? "plain" : "primary" });
   const actions = h("div", { class: "actions" },
-    isUsable(hand) && linkButton("Write something", writeHref, { kind: "primary" }),
+    hasWords && linkButton("Make a page", writeHref, { kind: isUsable(hand) ? "primary" : "plain" }),
     hand.needs_review > 0 && linkButton(`Check ${count(hand.needs_review, "word")}`, link("hands", id, "check")),
     add);
 
@@ -35,7 +37,7 @@ export async function handView({ id }) {
       hand = { ...hand, ...changed };
       title.textContent = hand.name;
       line.textContent = facts(hand);
-      document.title = hand.name;
+      document.title = `${hand.name} \u00b7 Handwriting`;
     }),
   });
   const exportButton = button("Export", { onclick: () => exportHand(hand, exportButton) });
@@ -55,7 +57,7 @@ export async function handView({ id }) {
         h("h2", {}, "Letters"),
         hand.traits && h("p", {}, traitsLine(hand.traits)),
         GROUPS.map(([name, test]) => letterGroup(hand, name, hand.coverage.filter((c) => test.test(c.char)), leaving.signal))),
-      pagesAdded(hand),
+      writingAdded(hand),
       h("div", { class: "actions hand-tools" }, edit, exportButton, remove)),
   };
 }
@@ -95,7 +97,7 @@ function showLetter(hand, { char, count: samples }, signal) {
   const body = h("div", {});
   const dialog = openDialog(samples ? charName(char) : `No ${charName(char)} yet`, body, { className: "wide", actions: [addLink] });
   if (!samples) {
-    replace(body, h("p", {}, "Write a word that has one and it will show up here."));
+    replace(body, h("p", {}, "It appears here after you add a word that has it."));
     return;
   }
   const load = async () => {
@@ -103,7 +105,7 @@ function showLetter(hand, { char, count: samples }, signal) {
     try {
       const { words, total } = await api.words(hand.id, { letter: char, limit: 60 }, { signal });
       replace(body,
-        h("p", { class: "muted" }, `${count(samples, "sample")}. Choose one to see the word it came from or fix its splits.`),
+        h("p", { class: "muted" }, `${count(samples, "sample")}. Choose one to see its whole word, or to correct it.`),
         h("ul", { class: "sample-list" }, words.flatMap((w) => [...w.text].flatMap((c, i) => (c !== char ? [] : h("li", {},
           h("a", {
             class: "sample", href: `${link("hands", hand.id, "check")}?letter=${encodeURIComponent(char)}&word=${w.id}`,
@@ -120,21 +122,21 @@ function showLetter(hand, { char, count: samples }, signal) {
   load();
 }
 
-/** Photographed pages, so a bad one can still be taken out later. */
-function pagesAdded(hand) {
-  const pages = hand.sources.filter((s) => s.kind === "photo" || s.kind === "sheet");
+/** Each page and each time at the canvas, so a bad one can still be taken out later. */
+function writingAdded(hand) {
+  const pages = hand.sources.filter((s) => KINDS[s.kind]);
   if (!pages.length) return null;
-  const when = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
-  return h("section", { class: "pages-added" }, h("h2", {}, "Pages added"),
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" });
+  return h("section", { class: "pages-added" }, h("h2", {}, "Writing added"),
     h("ul", { class: "rows" }, pages.map((page) => {
-      const kind = page.kind === "sheet" ? "Sheet" : "Photo";
+      const kind = KINDS[page.kind];
       const words = count(page.words, "word");
       const remove = button("Remove", {
-        "aria-label": `Remove the ${kind.toLowerCase()} from ${when(page.added)}`,
+        "aria-label": `Remove ${kind.toLowerCase()}, ${when(page.added)}, ${words}`,
         onclick: async () => {
           const sure = await confirmDialog({
-            title: "Remove this page?", danger: true, confirm: "Remove page",
-            text: `This takes out every word learned from it (${words}).`,
+            title: `Remove ${words}?`, danger: true, confirm: "Remove",
+            text: `This deletes every word learned from it: ${kind.toLowerCase()}, ${when(page.added)}. There is no way to get them back.`,
           });
           if (!sure) return;
           await whileBusy(remove, "Removing", async () => {
@@ -173,8 +175,8 @@ function editDetails(hand, onSaved) {
       });
     },
   }, name, writer,
-  choices("Hand", [["right", "Right"], ["left", "Left"]], hand.side, (v) => { details.side = v; }),
-  choices("Style", [["print", "Print"], ["cursive", "Cursive"], ["mixed", "A mix"], ["", "Not sure"]], hand.style, (v) => { details.style = v; }));
+  choices("Written with", [["right", "Right hand"], ["left", "Left hand"]], hand.side, (v) => { details.side = v; }),
+  choices("Are the letters joined?", [["print", "No (print)"], ["cursive", "Yes (cursive)"], ["mixed", "Some are"], ["", "Not sure"]], hand.style, (v) => { details.style = v; }));
   const dialog = openDialog("Edit details", form, { actions: [save, button("Cancel", { onclick: () => dialog.close() })] });
 }
 

@@ -10,6 +10,7 @@ const SHAPES = {
 };
 const TYPING_MS = 300;
 const SLOW_MS = 1200;
+const RETRY_MS = 8000;
 
 export class PagePreview {
   /** `extra` is shown under the page, beside the page numbers. */
@@ -17,15 +18,19 @@ export class PagePreview {
     this.page = 0;
     this.pages = 1;
     this.image = null;
-    this.stage = h("div", { class: "page-stage" });
+    this.stage = h("div", { class: "page-stage", role: "group", "aria-label": "Page" });
+    this.zoom = button("Zoom in", { kind: "quiet", onclick: () => this.zoomTo(!this.stage.classList.contains("zoomed")) });
     this.message = h("div", { class: "preview-message" });
     this.where = h("span", { role: "status" });
     this.previous = button(chevron("left"), { "aria-label": "Previous page", class: "btn plain square", onclick: () => this.turnTo(this.page - 1) });
     this.next = button(chevron("right"), { "aria-label": "Next page", class: "btn plain square", onclick: () => this.turnTo(this.page + 1) });
     this.busy = h("span", { class: "muted", role: "status" });
     this.turner = h("div", { class: "page-turner" }, this.previous, this.where, this.next);
-    this.el = h("div", { class: "preview" }, this.stage, this.message, h("div", { class: "preview-foot" }, this.turner, extra, this.busy));
+    this.el = h("div", { class: "preview" }, this.stage, this.message, h("div", { class: "preview-foot" }, this.turner, this.zoom, extra, this.busy));
     this.showPages();
+    this.offline = false;
+    this.reconnected = () => { if (this.offline) this.update(this.options, { now: true }); };
+    addEventListener("online", this.reconnected);
   }
 
   /** Draw `options` soon, or straight away when a control rather than typing changed. */
@@ -76,8 +81,18 @@ export class PagePreview {
         this.timer = setTimeout(() => this.draw(), (error.retryAfter || 2) * 1000);
         return;
       }
-      replace(this.message, problem(error, () => this.update(this.options, { now: true })));
+      const already = this.offline && error.status === 0; // screen readers would read it out again
+      this.offline = error.status === 0;
+      if (this.offline) this.timer = setTimeout(() => this.draw(), RETRY_MS);
+      if (!already) replace(this.message, problem(error, error.temporary ? () => this.update(this.options, { now: true }) : null));
     }
+  }
+
+  /** Letters are too small to judge when a whole page fits a phone. */
+  zoomTo(on) {
+    this.stage.classList.toggle("zoomed", on);
+    this.stage.tabIndex = on ? 0 : -1; // so the arrow keys can move around the page
+    this.zoom.textContent = on ? "Zoom out" : "Zoom in";
   }
 
   quick() {
@@ -87,7 +102,10 @@ export class PagePreview {
 
   show(image, url) {
     this.quick();
-    setStyle(this.stage, { "--shape": image ? `${image.naturalWidth} / ${image.naturalHeight}` : SHAPES[this.options.page] });
+    this.offline = false;
+    const shape = image ? `${image.naturalWidth} / ${image.naturalHeight}` : SHAPES[this.options.page];
+    const [wide, tall] = shape.split(" / ").map(Number);
+    setStyle(this.stage, { "--shape": shape, "--ratio": String(wide / tall) });
     this.stage.replaceChildren(...(image ? [image] : []));
     this.message.replaceChildren();
     if (this.url) URL.revokeObjectURL(this.url);
@@ -99,17 +117,21 @@ export class PagePreview {
     this.page = 0;
     this.pages = 1;
     this.show(null, null);
+    this.zoomTo(false);
     this.showPages();
   }
 
   showPages() {
     this.turner.hidden = this.pages < 2;
+    this.zoom.hidden = !this.url;
     this.where.textContent = `Page ${this.page + 1} of ${this.pages}`;
     this.previous.disabled = this.page === 0;
     this.next.disabled = this.page >= this.pages - 1;
+    this.onPages?.(this.pages);
   }
 
   destroy() {
+    removeEventListener("online", this.reconnected);
     clearTimeout(this.timer);
     clearTimeout(this.slow);
     this.request?.abort();

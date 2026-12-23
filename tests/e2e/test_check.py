@@ -26,7 +26,7 @@ def words(page, studio_url, hand):
 
 def confirm(page):
     page.wait_for_timeout(310)  # a press straight after a new word appears counts as a double tap
-    page.get_by_role("button", name="Looks right").click()
+    page.get_by_role("button", name="Use this word").click()
 
 
 def drag(page, handle, by):
@@ -79,7 +79,7 @@ def test_a_finger_moves_a_split_from_anywhere_along_its_line(open_page, studio_u
 def test_a_double_tap_confirms_one_word(open_page, studio_url, give_hand):
     page, _ = start(open_page, studio_url, give_hand)
     page.wait_for_timeout(350)
-    page.get_by_role("button", name="Looks right").dblclick()
+    page.get_by_role("button", name="Use this word").dblclick()
     page.wait_for_timeout(400)
     expect(page.locator(".check-progress")).to_have_text(f"2 of {len(TO_CHECK)}")
 
@@ -93,12 +93,13 @@ def test_correcting_what_a_word_says(open_page, studio_url, give_hand, shot):
     says.fill("well")  # as many letters as before, so the splits stay
     expect(letters).to_have_text(list("well"))
     says.fill("we ll")
-    confirm(page)
+    page.wait_for_timeout(310)
+    page.get_by_role("button", name="Find its letters again").click()
     expect(page.get_by_text("without spaces")).to_be_visible()
     says.fill("welly")
     page.wait_for_timeout(310)
     says.press("Enter")
-    expect(page.get_by_text("The letters were split again")).to_be_visible()
+    expect(page.get_by_text("The lines have moved.")).to_be_visible()
     expect(letters).to_have_text(list("welly"))
     shot(page, "check-split-again")
     page.wait_for_timeout(310)
@@ -111,12 +112,12 @@ def test_deleting_can_be_undone(open_page, studio_url, give_hand, shot):
     page, hand = start(open_page, studio_url, give_hand)
     says = page.get_by_label("This says")
     first = says.input_value()
-    page.get_by_role("button", name="Delete", exact=True).click()
+    page.get_by_role("button", name="Delete word", exact=True).click()
     expect(page.locator(".check-progress")).to_have_text(f"1 of {len(TO_CHECK) - 1}")
     shot(page, "check-deleted")
     page.get_by_role("button", name="Undo").click()
     expect(says).to_have_value(first)
-    page.get_by_role("button", name="Delete", exact=True).click()
+    page.get_by_role("button", name="Delete word", exact=True).click()
     page.get_by_role("link", name="To check").click()  # leaving finishes the job
     expect(page.get_by_role("heading", name="To check")).to_be_visible()
     page.wait_for_timeout(300)
@@ -126,14 +127,14 @@ def test_deleting_can_be_undone(open_page, studio_url, give_hand, shot):
 def test_twenty_words_with_the_keyboard(open_page, studio_url, give_hand, shot):
     texts = [f"{a}{b}" for a in "abcde" for b in ("one", "two", "six", "ten")]
     page, hand = start(open_page, studio_url, give_hand, "laptop", texts)
-    page.get_by_role("button", name="Looks right").focus()
+    page.get_by_role("button", name="Use this word").focus()
     for n in range(2, 21):
         page.wait_for_timeout(310)  # nobody reads a word faster than this
         page.keyboard.press("Enter")
         expect(page.locator(".check-progress")).to_have_text(f"{n} of 20")
     page.wait_for_timeout(310)
     page.keyboard.press("Enter")
-    expect(page.get_by_text("Every word has been looked at.")).to_be_visible()
+    expect(page.get_by_text("There is nothing left to check.")).to_be_visible()
     shot(page, "check-finished")
     page.wait_for_timeout(400)
     assert page.request.get(f"{studio_url}/api/hands/{hand}").json()["needs_review"] == 0
@@ -158,3 +159,38 @@ def test_a_word_that_was_not_saved_says_so(open_page, studio_url, give_hand):
     confirm(page)
     page.wait_for_timeout(300)
     assert json.dumps(words(page, studio_url, hand)[first]["status"]) == '"ok"'
+
+
+def test_a_word_that_could_not_be_deleted_comes_back(open_page, studio_url, give_hand):
+    page, _ = start(open_page, studio_url, give_hand, "laptop", expected=["Failed to load resource", "ERR_", "net::"])
+    first = page.get_by_label("This says").input_value()
+    page.clock.install()
+    page.context.set_offline(True)
+    page.get_by_role("button", name="Delete word", exact=True).click()
+    expect(page.locator(".check-progress")).to_have_text(f"1 of {len(TO_CHECK) - 1}")
+    page.clock.fast_forward(9000)
+    expect(page.get_by_text(f"\u201c{first}\u201d wasn\u2019t deleted.")).to_be_visible()
+    expect(page.locator(".check-progress")).to_have_text(f"1 of {len(TO_CHECK)}")
+    page.context.set_offline(False)
+
+
+@pytest.mark.parametrize("leave", ["skip", "back"])
+def test_typing_without_confirming_teaches_nothing(open_page, studio_url, give_hand, leave):
+    """Leaving the field used to save the word as checked, with whatever had been typed."""
+    page, hand = start(open_page, studio_url, give_hand, "laptop")
+    says = page.get_by_label("This says")
+    first = says.input_value()
+    says.fill("jazqx yes"[:len(first) + 1])
+    if leave == "skip":
+        page.get_by_role("button", name="Skip").click()
+    else:
+        page.go_back()
+    page.wait_for_timeout(500)
+    found = words(page, studio_url, hand)
+    assert found[first]["status"] == "review" and len(found) == 2 + len(TO_CHECK)
+
+
+def test_checking_says_what_to_do(open_page, studio_url, give_hand):
+    page, _ = start(open_page, studio_url, give_hand)
+    expect(page.get_by_text("Each line must pass between two letters.")).to_be_visible()
+    expect(page.get_by_text("If a letter is cut off, or there is a piece of another word, delete the word.")).to_be_visible()

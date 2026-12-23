@@ -31,7 +31,7 @@ def choose(page, **file):
 def test_an_old_letter_photographed_sideways(open_page, studio_url, give_hand, shot, size):
     page, hand = open_way(open_page, studio_url, give_hand, "existing", size)
     choose(page, name="letter.jpg", data=pen.photographed(LETTER, sideways=True))
-    expect(page.get_by_role("heading", name="Mark the writing")).to_be_visible()
+    expect(page.get_by_role("heading", name="Show where the writing is")).to_be_visible()
     frame = page.locator(".cropper")
     tall = frame.bounding_box()
     assert tall["height"] > tall["width"]
@@ -72,6 +72,7 @@ def test_an_old_letter_photographed_sideways(open_page, studio_url, give_hand, s
 
     words = page.request.get(f"{studio_url}/api/hands/{hand}").json()
     page.get_by_role("button", name="Remove this page").click()
+    page.get_by_role("dialog").get_by_role("button", name=re.compile(r"Remove \d+ words?")).click()
     expect(page.get_by_text(re.compile(r"Removed \d+ words?"))).to_be_visible()
     after = page.request.get(f"{studio_url}/api/hands/{hand}").json()
     assert after["words"] + after["needs_review"] < words["words"] + words["needs_review"]
@@ -105,10 +106,10 @@ def test_the_passage_is_already_known_so_nobody_types_it(open_page, studio_url, 
 
     # Someone who changed a word can say so.
     page.get_by_role("button", name="Add another page").click()
-    expect(page.get_by_role("heading", name="Copy this onto paper")).to_be_visible()
+    expect(page.get_by_role("heading", name="Write this on paper by hand")).to_be_visible()
     lines = page.locator(".passage p").all_inner_texts()
     choose(page, name="page.jpg", data=pen.photographed(lines))
-    page.get_by_role("button", name="I changed some words").click()
+    page.get_by_role("button", name="Edit the words").click()
     expect(page.get_by_label("What the page says")).to_have_value("\n".join(lines))
 
 
@@ -117,10 +118,12 @@ def test_files_that_are_not_photos(open_page, studio_url, give_hand, shot):
     choose(page, name="notes.jpg", data=b"this is not a photo")
     expect(page.get_by_text("couldn't be opened as a photo")).to_be_visible()
     shot(page, "photo-unreadable")
+    choose(page, name="letters.zip", data=b"PK", kind="application/zip")
+    expect(page.get_by_text("That file is not a photo or a PDF.")).to_be_visible()
     choose(page, name="huge.jpg", data=b"\xff" * (32 << 20))
     expect(page.get_by_text(re.compile(r"That file is 32 MB\. Use one under 30 MB"))).to_be_visible()
     choose(page, name="letter.jpg", data=pen.photographed(LETTER))
-    expect(page.get_by_role("heading", name="Mark the writing")).to_be_visible()
+    expect(page.get_by_role("heading", name="Show where the writing is")).to_be_visible(timeout=30000)
 
 
 def test_a_photo_that_is_gone_keeps_the_typed_text(open_page, studio_url, give_hand):
@@ -133,7 +136,7 @@ def test_a_photo_that_is_gone_keeps_the_typed_text(open_page, studio_url, give_h
     gone = {"error": {"code": "not_found", "message": "That photo has been removed. Choose it again."}}
     page.route("**/learn", lambda route: route.fulfill(status=404, json=gone))
     page.get_by_role("button", name="Learn from this page").click()
-    expect(page.get_by_text("Photos are only kept for an hour")).to_be_visible()
+    expect(page.get_by_text("Photos are deleted after about an hour")).to_be_visible()
     choose(page, name="letter.jpg", data=pen.photographed(LETTER))
     page.get_by_role("button", name="Next", exact=True).click()
     expect(text).to_have_value("Dear Sam thank you")

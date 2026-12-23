@@ -5,6 +5,7 @@ import { h, setStyle } from "./dom.js";
 
 const MAX_LETTERS = 12;
 const PALM_GUARD_MS = 1500;
+const PRESS_GUARD_MS = 400; // a finger that lands on a button this long after the pen meant to press it
 const MAX_POINTS = 5000; // the server takes 6000 a word
 
 /** Once a pen has been used on this device, touches are palms until someone says otherwise. */
@@ -219,7 +220,8 @@ export class InkCanvas {
 
   /** While a pen is writing, a hand resting below must not scroll the page or press anything. */
   guardPalm(e) {
-    if (!penSeen || Date.now() - this.lastPen > PALM_GUARD_MS || !e.cancelable) return;
+    const guarded = e.target.closest?.("button, a") ? PRESS_GUARD_MS : PALM_GUARD_MS;
+    if (!penSeen || Date.now() - this.lastPen > guarded || !e.cancelable) return;
     const touch = e.changedTouches[0];
     if (touch.touchType === "stylus") return;
     if (e.type === "touchmove" || touch.clientY > this.live.getBoundingClientRect().top) e.preventDefault();

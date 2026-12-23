@@ -4,14 +4,15 @@ import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { count, isUsable, missingGroups } from "../handwriting.js";
 import { InkCanvas, thumbnail } from "../ink-canvas.js";
-import { link } from "../router.js";
 import { strokeQueue } from "../stroke-queue.js";
 import { announce, button, openDialog, problem, toast, toastError } from "../ui.js";
 import { phoneButton } from "./phone-link.js";
 
 const REOFFER_AFTER = 3; // words to write before a skipped one comes back
+const GOOD_START = 20; // words, for several different examples of the common letters
 
-export async function screenWriting({ hand: opened, showResult }) {
+/** `wanted` are words to ask for first, because a page being written needs their letters. */
+export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   let hand = opened;
   const queue = strokeQueue(hand.id);
   queue.source = null; // words from now on count as one session
@@ -22,16 +23,20 @@ export async function screenWriting({ hand: opened, showResult }) {
   let upcoming = [];
   let current = null;
   let noMore = false;
+  let retry;
+  let needed = []; // those of the wanted words that fit this screen
+  let asking = null; // the request for more words, so a slow one isn't sent twice
 
   // -- controls -------------------------------------------------------------------
 
   const word = h("p", { class: "prompt-word" });
-  const note = h("div", { class: "prompt-note muted" });
+  const note = h("div", { class: "prompt-note" });
   const undo = button("Undo", { onclick: () => canvas.undo() });
   const clear = button("Clear", { onclick: () => canvas.clear() });
-  const skip = button("Skip", { onclick: () => { passed.add(current.text); advance(); } });
+  const skip = button("Skip", { onclick: () => { passed.add(current.text); canvas.clear(); showProgress(); advance(); } });
   const next = button("Next", { kind: "primary", onclick: finishWord });
   const ignored = h("p", { class: "touch-note" });
+  const progress = h("p", { class: "muted" });
   const status = h("div", { class: "save-status" });
   const missing = h("div", { class: "missing" });
   const strip = h("ul", { class: "ink-strip" });
@@ -56,18 +61,23 @@ export async function screenWriting({ hand: opened, showResult }) {
 
   // -- prompts ----------------------------------------------------------------------
 
-  async function fetchWords() {
-    const skipWords = [...passed, ...upcoming.map((p) => p.text), ...again.map((p) => p.text)];
-    if (current) skipWords.push(current.text);
-    const words = await api.prompts(hand.id, {
-      count: 8, max_letters: canvas.maxLetters, skip: skipWords.slice(-200).join(" "),
-    });
-    const fresh = words.filter((text) => !skipWords.includes(text));
-    noMore = fresh.length === 0;
-    upcoming.push(...fresh.map((text) => ({ text })));
+  const offered = () => [...passed, ...[current, ...upcoming, ...again].filter(Boolean).map((p) => p.text)];
+
+  function fetchWords() {
+    asking ||= (async () => {
+      const words = await api.prompts(hand.id, {
+        count: 8, max_letters: canvas.maxLetters, skip: offered().slice(-200).join(" "),
+      });
+      const known = offered(); // more may have been written while this was on its way
+      const fresh = words.filter((text) => !known.includes(text));
+      noMore = fresh.length === 0;
+      upcoming.push(...fresh.map((text) => ({ text })));
+    })().finally(() => { asking = null; });
+    return asking;
   }
 
   async function advance() {
+    clearTimeout(retry);
     current = null;
     again.forEach((p) => { p.after -= 1; });
     if (!upcoming.length && !noMore) {
@@ -76,6 +86,7 @@ export async function screenWriting({ hand: opened, showResult }) {
         await fetchWords();
       } catch (error) {
         replace(note, problem(error, advance));
+        if (error.temporary) retry = setTimeout(reconnected, 8000);
         return;
       }
     }
@@ -89,18 +100,24 @@ export async function screenWriting({ hand: opened, showResult }) {
     canvas.live.setAttribute("aria-label", current ? `Write \u201c${current.text}\u201d here` : "Writing area");
     if (current) {
       word.textContent = current.text;
-      note.textContent = current.reason
-        ? `Once more, please. ${current.reason}`
-        : hand.style === "cursive" ? "Write it joined up, the way you normally do." : "Write it the way you normally do.";
+      note.textContent = `${current.reason ? `Not learned. ${current.reason} ` : ""}${howToWrite()}`;
       announce(`Write ${current.text}`);
     } else if (noMore) {
       word.textContent = "All done";
       note.textContent = "There are no more words to write.";
     } else {
       word.textContent = "\u00a0";
-      note.textContent = "";
+      note.textContent = "Getting the next word";
     }
     updateControls();
+  }
+
+  /** Says outright that the big word is the one to copy, which "write it" left open. */
+  function howToWrite() {
+    const joined = hand.style === "cursive" ? " with the letters joined" : "";
+    return hand.writer
+      ? `Ask ${hand.writer} to write this word in the box${joined}.`
+      : `Write this word in the box${joined}, the way you normally write.`;
   }
 
   // -- saving -------------------------------------------------------------------------
@@ -156,14 +173,40 @@ export async function screenWriting({ hand: opened, showResult }) {
       type: "button", class: `written ${entry.status}`,
       "aria-label": `${entry.item.text}${entry.status === "skipped" ? ", not learned" : ""}`,
       onclick: () => openWritten(entry),
-    }, thumbnail(entry.item, 16)))));
+    }, thumbnail(entry.item, 16), entry.status === "skipped" && h("span", { class: "written-note" }, "Not learned")))));
     done.hidden = written.length === 0;
+  }
+
+  /** How far along this is. The words count, not the letters: one example of each gives stiff, uneven pages. */
+  function showProgress() {
+    if (needed.length) {
+      const waiting = needed.filter((text) => !passed.has(text) || again.some((p) => p.text === text));
+      const learned = needed.filter((text) => written.some((w) => w.item.text === text && w.status !== "skipped"));
+      progress.textContent = waiting.length
+        ? `${learned.length} of ${count(needed.length, "word")} for your page.`
+        : "Those were all the words for your page. Press Done, or write more.";
+      return;
+    }
+    const enough = hand.words >= GOOD_START && isUsable(hand);
+    progress.textContent = enough
+      ? `${count(hand.words, "word")} learned. That is enough to start.`
+      : `${count(hand.words, "word")} learned. About ${hand.words < GOOD_START ? GOOD_START : hand.words + 5} is enough to start.`;
+  }
+
+  /** The part of a long word that has a letter still missing, short enough for this screen. */
+  function shortened(text) {
+    const letters = [...text];
+    const most = canvas.maxLetters;
+    if (letters.length <= most) return text;
+    const at = letters.findIndex((c) => hand.missing.includes(c));
+    const from = at < most ? 0 : at - most + 1;
+    return letters.slice(from, from + most).join("");
   }
 
   function openWritten(entry) {
     const dialog = openDialog(entry.item.text, [
       h("div", { class: "written-large" }, thumbnail(entry.item, 32)),
-      entry.status === "skipped" && h("p", {}, `Not learned. ${entry.reason}`),
+      entry.status === "skipped" && h("p", {}, `Not learned. ${entry.reason} You will be asked for this word again.`),
       entry.status === "saving" && h("p", {}, "Not saved yet."),
     ], {
       actions: entry.status === "saved" ? [button("Delete this word", {
@@ -188,18 +231,17 @@ export async function screenWriting({ hand: opened, showResult }) {
   }
 
   function showMissing() {
+    showProgress();
     const groups = missingGroups(hand);
     if (!groups.length) {
       replace(missing, h("p", {}, "Every letter, number and mark has been learned."));
       return;
     }
-    const canWrite = isUsable(hand) && h("p", {}, "There is enough here to write with. ",
-      h("a", { href: `${link("write")}?hand=${encodeURIComponent(hand.id)}` }, "Write something"));
     replace(missing,
-      h("h2", {}, "Still missing"),
+      h("h2", {}, "Not written yet"),
+      h("p", { class: "muted" }, "Pages use a built-in style for these until you write them."),
       h("dl", {}, groups.map(([name, letters]) => h("div", {},
-        h("dt", { class: "muted" }, name), h("dd", {}, letters.join(" "))))),
-      canWrite);
+        h("dt", { class: "muted" }, name), h("dd", {}, letters.join(" "))))));
   }
 
   async function finish() {
@@ -218,6 +260,11 @@ export async function screenWriting({ hand: opened, showResult }) {
     }, { what: "words" });
   }
 
+  /** Asking for words failed while there was no connection. */
+  function reconnected() {
+    if (!current && !noMore && !asking) advance();
+  }
+
   function onKey(e) {
     if (e.target.closest("input, textarea, dialog") || !(e.metaKey || e.ctrlKey) || e.key !== "z") return;
     if (!canvas.empty) {
@@ -233,12 +280,13 @@ export async function screenWriting({ hand: opened, showResult }) {
       h("div", { class: "prompt" }, word, note),
       h("div", { class: "writing-controls" }, h("div", { class: "actions" }, undo, clear, skip), next),
       canvas.el),
-    ignored, status, strip,
-    h("div", { class: "writing-foot" }, missing, h("div", { class: "actions" }, done, phoneButton(hand.id))));
+    ignored, status, h("div", { class: "writing-progress" }, progress, done), strip,
+    h("div", { class: "writing-foot" }, missing, phoneButton(hand.id)));
 
   queue.addEventListener("saved", onSaved);
   queue.addEventListener("change", showStatus);
   document.addEventListener("keydown", onKey);
+  addEventListener("online", reconnected);
   showWritten();
   showMissing();
   showPrompt();
@@ -249,13 +297,19 @@ export async function screenWriting({ hand: opened, showResult }) {
       canvas.layout();
       if (innerHeight <= 500) canvas.el.parentElement.scrollIntoView();
       if (queue.items.length) queue.retry();
+      const useful = (text) => [...text].some((c) => hand.missing.includes(c)); // not after a reload, once it's learned
+      needed = [...new Set(wanted.filter(useful).map(shortened))].filter((text) => !passed.has(text));
+      upcoming = needed.map((text) => ({ text }));
+      showProgress();
       advance();
     },
     leave() {
       canvas.destroy();
+      clearTimeout(retry);
       queue.removeEventListener("saved", onSaved);
       queue.removeEventListener("change", showStatus);
       document.removeEventListener("keydown", onKey);
+      removeEventListener("online", reconnected);
     },
   };
 }

@@ -109,13 +109,58 @@ def test_two_people_on_one_device(visit, server_url, give_hand):
     expect(page.get_by_text("That handwriting doesn't exist.")).to_be_visible()
 
 
+def test_what_is_kept_is_said_before_joining_and_after(visit, server_url, shot):
+    page = visit(f"{server_url}/#/join")
+    page.get_by_text("What is kept, and who can see it").click()
+    answers = page.locator(".kept")
+    for said in ("A picture of each word you add", "Photos of whole pages are deleted", "Other people who sign in can\u2019t see any of this",
+                 "The person who runs this site can open the files", "sends it to no one else", "deleted from this site at once"):
+        expect(answers).to_contain_text(said)
+    shot(page, "join-kept", full=True)
+    join(page, server_url)
+    page.get_by_role("link", name="Account").click()
+    expect(page.get_by_role("heading", name="What is kept, and who can see it")).to_be_visible()
+    expect(page.get_by_text("your name and your email address")).to_be_visible()
+
+
+def test_an_invite_opened_while_signed_in_does_not_start_a_second_account(visit, server_url):
+    page = visit(server_url)
+    email = join(page, server_url)
+    page.goto(f"{server_url}/#/join/another-invite")
+    expect(page.get_by_role("heading", name="You already have an account")).to_be_visible()
+    expect(page.get_by_text(f"You are signed in as {email}.")).to_be_visible()
+    expect(page.get_by_role("button", name="Create account")).to_have_count(0)
+
+
+def test_a_deleted_account_leaves_no_text_behind_in_another_tab(visit, server_url, give_hand):
+    page = visit(server_url, "laptop")
+    join(page, server_url)
+    hand = give_hand(page, "Mine")
+    page.goto(f"{server_url}/#/write?hand={hand}")
+    page.get_by_label("Text", exact=True).fill("a private letter")
+    page.wait_for_timeout(400)
+    other = page.context.new_page()
+    other.goto(f"{server_url}/#/account")
+    other.get_by_role("button", name="Delete account").click()
+    dialog = other.get_by_role("dialog")
+    expect(dialog).to_contain_text("what you typed in this browser are deleted too")
+    dialog.get_by_label("Your password").fill(PASSWORD)
+    dialog.get_by_role("button", name="Delete my account").click()
+    expect(other.get_by_role("heading", name="Sign in")).to_be_visible()
+    expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
+    expect(page.get_by_text("You were signed out.")).to_have_count(0)
+    page.get_by_role("link", name="Create an account").click()
+    expect(page.get_by_role("button", name="Create account")).to_be_visible()
+    assert "private letter" not in page.evaluate("JSON.stringify(localStorage)")
+
+
 def test_account_page(visit, server_url, give_hand, shot):
     page = visit(server_url, "laptop")
     email = join(page, server_url)
     give_hand(page, "Mine")
     page.get_by_role("link", name="Account").click()
     expect(page.get_by_text("this device")).to_be_visible()
-    expect(page.get_by_text(re.compile(r"[\d.]+ MB of [\d,]+ MB used\."))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"Handwritings use [\d.]+ MB of [\d,]+ MB\."))).to_be_visible()
     shot(page, "account", full=True)
 
     page.get_by_label("Name", exact=True).fill("Samantha")

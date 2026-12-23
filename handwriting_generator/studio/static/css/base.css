@@ -143,6 +143,12 @@ h1:focus, h2:focus { outline: none; }
 .aside-action { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line); }
 .aside-action p { margin-bottom: 10px; }
 
+/* -- what is kept -- */
+
+.kept { max-width: 560px; margin-top: 28px; }
+.kept summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.kept .plain-list { margin: 4px 0 0; }
+
 /* -- fields -- */
 
 .form { display: grid; gap: 24px; }
@@ -190,6 +196,9 @@ progress { display: block; width: 100%; height: 8px; margin: 20px 0; accent-colo
   display: flex; align-items: center; gap: 12px; max-width: 560px; padding: 8px 18px; min-height: 52px;
   border-radius: var(--radius); background: var(--text); color: var(--bg); pointer-events: auto;
 }
+/* At the top when the bottom has buttons that must stay in reach. */
+body:has(main .sticky-actions) > .toasts { inset: 64px 0 auto; padding-bottom: 0; }
+dialog > .toasts { inset: 16px 0 auto; padding-bottom: 0; }
 .toast .btn { flex: none; color: inherit; }
 .toast :focus-visible { outline-color: currentColor; }
 

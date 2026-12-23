@@ -19,6 +19,7 @@ export async function whileBusy(btn, label, work) {
   if (btn.getAttribute("aria-disabled") === "true") return undefined;
   const before = [...btn.childNodes];
   btn.setAttribute("aria-disabled", "true");
+  clearWaitingToast(); // it was about the last try
   if (label) replace(btn, label);
   try {
     return await work();
@@ -166,24 +167,34 @@ const quietRegion = h("div", { class: "visually-hidden", role: "status", "aria-l
 document.body.append(region, quietRegion);
 let toastTimer;
 
-/** A short message about something that just happened, with an optional way to reverse it. */
+/** A short message about something that just happened, with an optional way to reverse it. Returns a way to take it down. */
 export function toast(text, { action, stay = false } = {}) {
   clearTimeout(toastTimer);
   // An open dialog covers the rest of the page, so the message goes inside it.
   const home = document.querySelector("dialog[open]") || document.body;
   if (region.parentElement !== home) home.append(region);
-  const close = () => region.replaceChildren();
-  replace(region, h("div", { class: "toast" }, h("p", {}, text),
+  const close = () => el.remove();
+  const el = h("div", { class: "toast" }, h("p", {}, text),
     action && h("button", {
       type: "button", class: "btn quiet",
       onclick: () => { close(); action.run(); },
     }, action.label),
-    stay && h("button", { type: "button", class: "btn quiet", onclick: close }, "Dismiss")));
+    stay && h("button", { type: "button", class: "btn quiet", onclick: close }, "Dismiss"));
+  replace(region, el);
+  region.dataset.stay = stay ? "yes" : "";
   if (!stay) toastTimer = setTimeout(close, action ? 8000 : 5000);
+  return close;
+}
+
+/** A message that waits to be dismissed is about the screen it appeared on, so it goes when that does. */
+export function clearWaitingToast() {
+  if (region.dataset.stay) region.replaceChildren();
 }
 
 export function toastError(error) {
-  if (!isAbort(error)) toast(error.message, { stay: true });
+  if (isAbort(error)) return;
+  toast(error.message, { stay: true });
+  if (error.code === "offline") addEventListener("online", clearWaitingToast, { once: true });
 }
 
 /** Tell screen readers without changing what is on screen. */

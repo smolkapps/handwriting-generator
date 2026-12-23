@@ -46,17 +46,17 @@ def test_settings_change_the_page(open_page, studio_url, give_hand, shot, size):
     shot(page, "write", full=size == "phone")
     if size == "phone":
         page.get_by_text("Page, paper and ink").click()
-    page.get_by_label("Page", exact=True).select_option("a5")
+    page.get_by_label("Page size", exact=True).select_option("a5")
     page.get_by_role("radio", name="Lined").check(force=True)
     page.get_by_role("radio", name="Green").check(force=True)
-    page.get_by_label("Size").fill("1.4")
+    page.get_by_label("Writing size").fill("1.4")
     settled(page)
     last = sent[-1]
     assert (last["page"], last["paper"], last["ink"], last["size"]) == ("a5", "lined", "#1d5c3f", 1.4)
     shot(page, "write-settings", full=size == "phone")
 
     seed = last["seed"]
-    page.get_by_role("button", name="Write it again").click()
+    page.get_by_role("button", name="Change the letter shapes").click()
     settled(page)
     assert sent[-1]["seed"] != seed and {**sent[-1], "seed": 0} == {**last, "seed": 0}
     no_sideways_scroll(page)
@@ -97,10 +97,16 @@ def test_long_text_turns_pages(open_page, studio_url, give_hand, shot):
     expect(page.get_by_text(re.compile(r"Page 1 of \d+"))).to_be_visible()
     page.get_by_role("button", name="Next page").click()
     expect(page.get_by_alt_text("Page 2 of your text")).to_be_visible()
+    expect(page.get_by_role("button", name="Download this page as PNG")).to_be_visible()  # a PNG can't hold them all
+    page.get_by_label("Page size", exact=True).select_option("card-5x7")
+    settled(page)
+    expect(page.get_by_role("button", name="Download PDF")).to_be_in_viewport(ratio=1)
+    page.get_by_label("Page size", exact=True).select_option("letter")
     shot(page, "write-pages")
     text.fill("short now")  # page 2 is gone, so it shows the last one there is
     expect(page.get_by_alt_text("Page 1 of your text")).to_be_visible()
     expect(page.get_by_role("button", name="Next page")).to_be_hidden()
+    expect(page.get_by_role("button", name="Download PNG")).to_be_visible()
     text.fill("")
     expect(page.locator(".page-stage img")).to_have_count(0)
     page.get_by_role("button", name="Download PDF").click()
@@ -113,15 +119,39 @@ def test_too_much_text_is_kept_and_explained(open_page, studio_url, give_hand):
     text.fill("word " * (most // 5) + "and more")
     expect(page.get_by_text(re.compile(f"The most that fits is {most:,}"))).to_be_visible()
     assert len(text.input_value()) > most
+    page.wait_for_timeout(600)
+    expect(page.get_by_role("button", name="Try again")).to_have_count(0)  # it would only fail again
+    page.get_by_role("button", name="Download PDF").click()
+    expect(page.locator(".toast")).to_have_count(0)
 
 
 def test_letters_it_has_not_learned_are_named(open_page, studio_url, give_hand):
     page, text, hand = start(open_page, studio_url, give_hand)
     text.fill("\u201cQuiet\u201d caf\u00e9, isn\u2019t it")
     note = page.locator(".text-notice")
-    expect(note).to_contain_text("Missing from Letters home: Q, \u00e9, quotation mark, comma, apostrophe.")
-    note.get_by_role("link", name="Add writing").click()
-    expect(page).to_have_url(re.compile(f"#/hands/{hand}/add/"))
+    expect(note).to_contain_text(
+        "Not in Letters home yet: Q, quotation mark, comma, apostrophe. The page uses a built-in style for them.")
+    expect(note).to_contain_text("Always in the built-in style: \u00e9.")  # so nobody is sent off to write it
+
+    # The words to write are the ones from the page that have those letters, not whatever comes next.
+    note.get_by_role("link", name="Write 2 words to add them").click()
+    expect(page).to_have_url(re.compile(f"#/hands/{hand}/add/screen"))
+    word = page.locator(".prompt-word")
+    expect(word).to_have_text("isn't")
+    expect(page.get_by_text("0 of 2 words for your page.")).to_be_visible()
+    page.get_by_role("button", name="Skip").click()
+    expect(word).to_have_text('"Quiet"')
+    page.get_by_role("button", name="Skip").click()
+    expect(page.get_by_text("Those were all the words for your page.")).to_be_visible()
+
+
+def test_what_cannot_be_drawn_is_named(open_page, studio_url, give_hand):
+    page, text, _ = start(open_page, studio_url, give_hand)
+    text.fill("see you soon \U0001f600 \u4f60 \u2764\ufe0f")
+    note = page.locator(".text-notice")
+    expect(note).to_have_text("Left out because they can\u2019t be drawn: \U0001f600, \u4f60, \u2764.")
+    text.fill("see you soon")
+    expect(note).to_be_hidden()
 
 
 @pytest.mark.parametrize("kind, start_bytes", [("PDF", b"%PDF-"), ("PNG", b"\x89PNG")])
@@ -140,14 +170,23 @@ def test_losing_the_connection_loses_nothing(open_page, studio_url, give_hand, s
     good = settled(page)
     page.context.set_offline(True)
     text.fill(LETTER + "\n\nPS. Bring boots.")
-    expect(page.get_by_text("Can't reach the studio")).to_be_visible()
+    expect(page.get_by_text("Can't connect")).to_be_visible()
     assert page.locator(".page-stage img").get_attribute("src") == good, "the last good page stays up"
     shot(page, "write-offline")
-    page.context.set_offline(False)
-    page.get_by_role("button", name="Try again").click()
-    expect(page.get_by_text("Can't reach the studio")).to_be_hidden()
+    page.context.set_offline(False)  # nobody has to press anything
+    expect(page.get_by_text("Can't connect")).to_be_hidden()
     assert settled(page) != good
     expect(text).to_have_value(LETTER + "\n\nPS. Bring boots.")
+
+
+def test_the_page_comes_back_even_when_the_browser_never_says_it_is_online(open_page, studio_url, give_hand):
+    page, text, _ = start(open_page, studio_url, give_hand, expected=["Failed to load resource", "ERR_", "net::"])
+    page.route("**/api/render", lambda route: route.abort())
+    text.fill("hello again")
+    expect(page.get_by_text("Can't connect")).to_be_visible()
+    page.unroute("**/api/render")
+    expect(page.get_by_alt_text("Page 1 of your text")).to_be_visible(timeout=12000)
+    expect(page.get_by_text("Can't connect")).to_be_hidden()
 
 
 def test_a_slow_page_says_it_is_updating(open_page, studio_url, give_hand):
@@ -183,3 +222,27 @@ def test_choosing_another_handwriting(open_page, studio_url, give_hand, shot):
     expect(page.get_by_role("dialog")).to_have_count(0)
     settled(page)
     assert sent[-1]["hand"] == other
+
+
+def test_the_page_can_be_read_on_a_phone(open_page, studio_url, give_hand, shot):
+    page, text, _ = start(open_page, studio_url, give_hand, "phone")
+    expect(page.get_by_role("button", name="Zoom in")).to_be_hidden()
+    text.fill(LETTER)
+    picture = page.get_by_alt_text("Page 1 of your text")
+    expect(picture).to_be_visible()
+    small = picture.bounding_box()["width"]
+    page.get_by_role("button", name="Zoom in").click()
+    assert picture.bounding_box()["width"] > 2 * small
+    no_sideways_scroll(page)
+    shot(page, "write-zoomed")
+    page.get_by_role("button", name="Zoom out").click()
+    page.set_viewport_size({"width": 812, "height": 375})
+    page.wait_for_timeout(200)
+    no_sideways_scroll(page)
+    assert picture.bounding_box()["width"] > 500, "a phone held sideways has room for the page"
+
+
+def test_a_handwriting_that_was_deleted_is_not_swapped_silently(open_page, studio_url, give_hand):
+    page, _, _ = start(open_page, studio_url, give_hand)
+    page.goto(f"{studio_url}/#/write?hand=not-there")
+    expect(page.get_by_text("That handwriting isn\u2019t here any more. This page uses ")).to_be_visible()
