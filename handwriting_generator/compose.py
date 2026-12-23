@@ -47,8 +47,7 @@ class Piece:
     x: float = 0.0  # where its first split lands, from the start of the new word
     ease_left: float = 0.0  # raise its ends so the strokes meet
     ease_right: float = 0.0
-    tied_left: bool = False  # whether a stroke carries on past each end
-    tied_right: bool = False
+    bridge: Optional[Tuple[float, ...]] = None  # stroke joining it to the piece before
 
     @property
     def width(self) -> float:
@@ -210,10 +209,11 @@ class Scribe:
         out, into = self._leave[a][:, None], self._enter[b][None]
         both = (out[..., 0] == _JOIN) & (into[..., 0] == _JOIN)
         neither = (out[..., 0] != _JOIN) & (into[..., 0] != _JOIN)
-        height = (out[..., 1] - into[..., 1]) / 0.16
+        slide, rest = _slide(out[..., 1], out[..., 2], into[..., 1], into[..., 2])
         slope = np.abs(out[..., 2] - into[..., 2])
         thick = np.abs(out[..., 3] - into[..., 3]) / 0.12
-        meet = np.minimum(height**2, 9.0) * 0.5 + np.minimum(slope, 3.0) * 0.22 + np.minimum(thick, 3.0) * 0.12
+        meet = (np.minimum((rest / 0.14) ** 2, 9.0) * 0.5 + 1.1 * np.abs(slide)
+                + np.minimum(slope, 3.0) * 0.22 + np.minimum(thick, 3.0) * 0.12)
         cost = np.where(both, HOP + meet + 1.8 * (1.0 - chance),
                         np.where(neither, 0.45 * HOP + 2.6 * chance, HOP + 0.8 + 1.0 * chance))
         natural = (b[None] == a[:, None] + 1) & (self._word[a][:, None] == self._word[b][None])
@@ -231,10 +231,13 @@ class Scribe:
             into = piece.word.joins[piece.start - 1] if piece.start > 0 and piece.word.joins else None
             joined_out, joined_in = out is not None and len(out) == 3, into is not None and len(into) == 3
             if joined_out and joined_in:
-                middle = 0.5 * (out[0] + into[0])
-                prev.ease_right, piece.ease_left = middle - out[0], middle - into[0]
-                prev.tied_right = piece.tied_left = True
-                piece.x = x
+                slide, rest = _slide(np.array(out[0]), np.array(out[1]), np.array(into[0]), np.array(into[1]))
+                prev.ease_right, piece.ease_left = 0.5 * float(rest), -0.5 * float(rest)
+                piece.x = x + float(slide)
+                piece.bridge = (
+                    x, out[0] + prev.ease_right, out[1], piece.x, into[0] + piece.ease_left, into[1],
+                    0.5 * (min(out[2], 1.6 * self.pen) + min(into[2], 1.6 * self.pen)),
+                )
                 continue
             a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
             right, left = self.outline(prev)[1] - prev.width, self.outline(piece)[0]
@@ -281,7 +284,7 @@ class Scribe:
         owner = owners(ink, word.text, word.cuts, word.baseline, word.x_height, word.slant)
         outlines = [profile(owner == i, word.baseline, word.x_height, word.slant) for i in range(len(word.text))]
         self._cut[word.id] = (ink, owner, outlines)
-        while len(self._cut) > 600:
+        while len(self._cut) > 160:
             self._cut.popitem(last=False)
         return self._cut[word.id]
 
@@ -292,28 +295,15 @@ class Scribe:
         return (np.min([o[0] for o in outlines], 0) - zero, np.max([o[1] for o in outlines], 0) - zero)
 
     def lift(self, piece: Piece) -> np.ndarray:
-        """The piece's own ink, plus a sliver of any stroke it's tied on by."""
-        w = piece.word
-        ink, owner, _ = self.letters(w)
+        """The ink of a piece's own letters, on the canvas of the word it came from."""
+        ink, owner, _ = self.letters(piece.word)
         keep = (owner >= piece.start) & (owner < piece.stop)
         keep |= (owner == NOBODY) & ndi.binary_dilation(keep, np.ones((3, 3)))
-        for tied, cut, join, beyond in (
-            (piece.tied_left, piece.start, piece.start - 1, piece.start - 1),
-            (piece.tied_right, piece.stop, piece.stop - 1, piece.stop),
-        ):
-            if not tied:
-                continue
-            height, _, thick = w.joins[join]
-            ys, xs = np.nonzero(owner == beyond)
-            up = w.baseline - ys - 0.5
-            past = (xs + 0.5 - w.slant * up - w.cuts[cut]) / w.x_height
-            near = (np.abs(past) < 0.12) & (np.abs(up / w.x_height - height) < 0.2 + thick)
-            keep[ys[near], xs[near]] = True
         return np.where(keep, ink, 0.0)
 
     def lifted(self, piece: Piece) -> Tuple[np.ndarray, int, int]:
         """:meth:`lift` cropped to its ink, with the crop's left and top. Cached."""
-        key = (piece.word.id, piece.start, piece.stop, piece.tied_left, piece.tied_right)
+        key = (piece.word.id, piece.start, piece.stop)
         if key in self._lifted:
             self._lifted.move_to_end(key)
             return self._lifted[key]
@@ -325,9 +315,23 @@ class Scribe:
         else:
             found = (np.zeros((0, 0), np.float32), 0, 0)
         self._lifted[key] = found
-        while len(self._lifted) > 1500:
+        while len(self._lifted) > 1200:
             self._lifted.popitem(last=False)
         return found
+
+
+def _slide(out_height, out_slope, in_height, in_slope):
+    """How to make two strokes meet: ``(move the second along, height left over)``.
+
+    A rising stroke cut lower down simply needs to run on a little further, as a
+    pen would, so the second letter slides along the stroke. Flat strokes can't
+    absorb a difference that way; what's left is eased out over both letters.
+    """
+    slope = 0.5 * (out_slope + in_slope)
+    steep = np.abs(slope) > 0.35
+    slide = np.where(steep, (in_height - out_height) / np.where(steep, slope, 1.0), 0.0)
+    slide = np.clip(slide, -0.3, 0.45)
+    return slide, in_height - out_height - slope * slide * steep
 
 
 def _strangeness(seen: np.ndarray, wanted: str, leaving: bool) -> np.ndarray:
@@ -386,8 +390,8 @@ def _font_ink(ch: str) -> np.ndarray:
     return np.asarray(im, np.float32) / 255.0
 
 
-@functools.lru_cache(maxsize=8)
-def _cached(path: str, revision: int) -> Scribe:
+@functools.lru_cache(maxsize=3)
+def _cached(path: str, created: str, revision: int) -> Scribe:
     return Scribe(Hand(path))
 
 
@@ -395,7 +399,7 @@ def scribe_for(hand: Optional[Hand]) -> Scribe:
     """A scribe for this hand, reused while the hand hasn't changed."""
     if hand is None:
         return Scribe(None)
-    scribe = _cached(str(hand.path), hand.revision)
+    scribe = _cached(str(hand.path), hand.created, hand.revision)
     scribe._tired[:] = 0.0
     return scribe
 

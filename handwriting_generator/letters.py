@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import functools
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Sequence
 
 import numpy as np
 
@@ -59,15 +59,21 @@ class Reading:
     """What the model saw in one line; query it for letters and splits."""
 
     def __init__(self, model: LetterModel, columns: np.ndarray) -> None:
-        self.model = model
+        self.model, self.columns = model, columns
         total = np.zeros((columns.shape[1] + 1, columns.shape[0]), np.float64)
         np.cumsum(columns.T, axis=0, dtype=np.float64, out=total[1:])
-        self._total = total
+        self._total = total.astype(np.float32)
+
+    @classmethod
+    def joined(cls, readings: "Sequence[Reading]", gap: int) -> "Reading":
+        """Several lines end to end, ``gap`` blank columns after each."""
+        blank = np.zeros((len(readings[0].columns), gap), np.float32)
+        return cls(readings[0].model, np.concatenate([c for r in readings for c in (r.columns, blank)], 1))
 
     def _sum_to(self, x: np.ndarray) -> np.ndarray:
         x = np.clip(x, 0.0, len(self._total) - 1.0)
         i = np.minimum(x.astype(np.int64), len(self._total) - 2)
-        f = (x - i)[..., None]
+        f = (x - i)[..., None].astype(np.float32)
         return self._total[i] * (1.0 - f) + self._total[i + 1] * f
 
     def pieces(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -75,7 +81,7 @@ class Reading:
         a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
         width = np.maximum(b - a, 1e-3)
         edges = a[:, None] + width[:, None] * (np.arange(INSIDE + 1) / INSIDE)
-        inside = np.diff(self._sum_to(edges), axis=1) / (width / INSIDE)[:, None, None]
+        inside = np.diff(self._sum_to(edges), axis=1) / (width / INSIDE)[:, None, None].astype(np.float32)
         before = (self._sum_to(a) - self._sum_to(a - AROUND)) / AROUND
         after = (self._sum_to(b + AROUND) - self._sum_to(b)) / AROUND
         x = np.concatenate([before[:, None], inside, after[:, None]], 1).reshape(len(a), -1)
@@ -100,18 +106,16 @@ def model() -> LetterModel:
 
 
 def _conv(x: np.ndarray, kernel: np.ndarray, bias: np.ndarray) -> np.ndarray:
-    """5x5 convolution plus ReLU as one matrix product per stretch of columns."""
+    """5x5 convolution plus ReLU, one small matrix product per kernel cell."""
     c, h, w = x.shape
     d = kernel.shape[0]
-    flat = kernel.reshape(d, -1).T
     padded = np.pad(x, ((0, 0), (2, 2), (2, 2)))
-    out = np.empty((d, h, w), np.float32)
-    for start in range(0, w, 512):
-        stop = min(w, start + 512)
-        win = np.lib.stride_tricks.sliding_window_view(padded[:, :, start: stop + 4], (5, 5), axis=(1, 2))
-        rows = win.transpose(1, 2, 0, 3, 4).reshape(h * (stop - start), c * 25)
-        out[:, :, start:stop] = np.maximum(rows @ flat + bias, 0.0).T.reshape(d, h, stop - start)
-    return out
+    out = np.zeros((d, h * w), np.float32)
+    for i in range(5):
+        for j in range(5):
+            out += kernel[:, :, i, j] @ padded[:, i: i + h, j: j + w].reshape(c, -1)
+    out += bias[:, None]
+    return np.maximum(out, 0.0, out=out).reshape(d, h, w)
 
 
 def _log_softmax(x: np.ndarray) -> np.ndarray:

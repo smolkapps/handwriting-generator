@@ -164,7 +164,7 @@ def align(
 
 def fit_view(
     model: LetterModel, alpha: np.ndarray, lean: float, guesses: Sequence[Tuple[float, float]],
-) -> Tuple[View, float]:
+) -> Tuple[View, Reading, float]:
     """Pick the size and baseline at which the ink looks most like letters at all.
 
     Needs no text, so it works before we know which words are on which line.
@@ -172,9 +172,10 @@ def fit_view(
     best = None
     for base, height in guesses:
         view = look(alpha, base, height, lean)
-        cost = _any_letters(model.read(view.image), view.image)
-        if best is None or cost < best[1]:
-            best = (view, cost)
+        reading = model.read(view.image)
+        cost = _any_letters(reading, view.image)
+        if best is None or cost < best[2]:
+            best = (view, reading, cost)
     return best
 
 

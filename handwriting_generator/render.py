@@ -246,8 +246,10 @@ def _ink_map(scribe: Scribe, sheet: _Sheet, o: RenderOptions, dpi: float) -> np.
 def _draw_word(page, scribe: Scribe, spot: _Spot, left: float, baseline: float, scale: float, variation: float, rng):
     for piece in spot.word.pieces:
         phase = rng.uniform(0, 2 * math.pi, 4)
-        _stamp(page, scribe, piece, left + spot.x * scale, baseline - spot.lift * scale,
-               scale * spot.size, spot.lean, spot.press, 0.018 * variation, phase)
+        x, y, size = left + spot.x * scale, baseline - spot.lift * scale, scale * spot.size
+        _stamp(page, scribe, piece, x, y, size, spot.lean, spot.press, 0.018 * variation, phase)
+        if piece.bridge is not None:
+            _bridge(page, piece.bridge, x, y, size, spot.lean, spot.press)
 
 
 def _stamp(page, scribe, piece: Piece, left, baseline, scale, lean, press, wobble, phase) -> None:
@@ -296,6 +298,30 @@ def _stamp(page, scribe, piece: Piece, left, baseline, scale, lean, press, wobbl
     spot = page[oy0:oy1, ox0:ox1]
     # Union, not overlay: where two strokes overlap at a join the ink must not double.
     np.maximum(spot, drawn * press, out=spot)
+
+
+def _bridge(page, bridge: Tuple[float, ...], left, baseline, scale, lean, press) -> None:
+    """Draw the short connecting stroke between two pieces, following both slopes."""
+    x0, h0, s0, x1, h1, s1, thick = bridge
+    s0, s1 = float(np.clip(s0, -1.5, 1.5)), float(np.clip(s1, -1.5, 1.5))
+    x0, h0, x1, h1 = x0 - 0.04, h0 - 0.04 * s0, x1 + 0.04, h1 + 0.04 * s1
+    if x1 < x0:
+        return  # the strokes already overlap
+    t = np.linspace(0.0, 1.0, max(6, int(4 * (x1 - x0 + abs(h1 - h0)) * scale)))
+    run = x1 - x0
+    u = x0 + run * t
+    h = ((2 * t**3 - 3 * t**2 + 1) * h0 + (t**3 - 2 * t**2 + t) * run * s0
+         + (-2 * t**3 + 3 * t**2) * h1 + (t**3 - t**2) * run * s1)
+    px, py = left + scale * (u + lean * h), baseline - scale * h
+    r = 0.5 * thick * scale
+    ox0, ox1 = max(0, int(px.min() - r) - 1), min(page.shape[1], int(px.max() + r) + 2)
+    oy0, oy1 = max(0, int(py.min() - r) - 1), min(page.shape[0], int(py.max() + r) + 2)
+    if ox1 <= ox0 or oy1 <= oy0:
+        return
+    gx, gy = np.arange(ox0, ox1) + 0.5, np.arange(oy0, oy1) + 0.5
+    away = np.sqrt(((gx[None, :, None] - px) ** 2 + (gy[:, None, None] - py) ** 2).min(-1))
+    spot = page[oy0:oy1, ox0:ox1]
+    np.maximum(spot, np.clip(r + 0.5 - away, 0.0, 1.0).astype(np.float32) * press, out=spot)
 
 
 def _fade(distance: np.ndarray) -> np.ndarray:

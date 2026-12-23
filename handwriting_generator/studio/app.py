@@ -201,7 +201,7 @@ _ARCHIVE = Raw(
 )
 
 # burst, seconds to refill
-LEARNING = ("learn", 40, 240)
+LEARNING = ("learn", 150, 300)  # writing on screen saves every word, one every few seconds
 UPLOADING = ("upload", 30, 300)
 RENDERING = ("render", 90, 45)
 LINKING = ("link", 20, 600)

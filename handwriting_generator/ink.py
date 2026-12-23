@@ -15,13 +15,15 @@ from scipy import ndimage as ndi
 
 from .errors import UnreadableImage
 
+_PITCH = 110.0
+
 
 def ink_from_photo(gray: np.ndarray) -> np.ndarray:
     """Turn an unevenly lit greyscale photo into ink coverage in ``[0, 1]``."""
     darkness = _remove_lighting(gray)
     solid, faint = _ink_levels(darkness)
     alpha = np.clip((darkness - faint) / (solid - faint), 0.0, 1.0).astype(np.float32)
-    alpha = _drop_ruling(alpha, darkness, faint)
+    alpha = _drop_ruling(alpha, darkness, faint, solid)
     return _drop_specks_and_edges(alpha)
 
 
@@ -132,37 +134,52 @@ def _otsu(hist: np.ndarray) -> int:
     return int(np.nanargmax(np.where(np.isfinite(between), between, 0.0)))
 
 
-def _drop_ruling(alpha: np.ndarray, darkness: np.ndarray, faint: float) -> np.ndarray:
-    """Erase notebook lines and mend the pen strokes that crossed them."""
+def _drop_ruling(alpha: np.ndarray, darkness: np.ndarray, faint: float, solid: float) -> np.ndarray:
+    """Take out notebook lines without taking the letters that sit on them.
+
+    Printed lines are nearly always paler than a pen. So each line is removed at
+    its own darkness: anything clearly darker along it is handwriting and stays.
+    Where the two are equally dark, only strokes that carry on past the line do.
+    """
     h, w = alpha.shape
     anything = darkness > 0.6 * faint
     out = alpha
     for axis, extent in ((1, w), (0, h)):
-        run = max(60, extent // 14)
-        window = (1, run) if axis == 1 else (run, 1)
-        gap = (1, 7) if axis == 1 else (7, 1)
-        lines = ndi.binary_opening(ndi.binary_closing(anything, np.ones(gap)), np.ones(window))
-        labels, count = ndi.label(lines, np.ones((3, 3)))
+        run = max(40, extent // 36)
+        # Bridge small breaks, then keep only what runs on for a good distance.
+        long = ndi.minimum_filter1d(ndi.maximum_filter1d(anything, 7, axis), 7, axis)
+        long = ndi.maximum_filter1d(ndi.minimum_filter1d(long, run, axis), run, axis)
+        labels, count = ndi.label(long, np.ones((3, 3)))
         if not count:
             continue
-        keep = np.zeros(count + 1, bool)
-        widths = []
+        level = np.zeros(count + 1, np.float32)
+        thick = 1.0
         for i, box in enumerate(ndi.find_objects(labels), start=1):
             length = box[axis].stop - box[axis].start
-            thick = (labels[box] == i).sum() / max(1, length)
+            if length < 0.25 * extent:
+                continue
+            piece = labels[box] == i
+            deep = piece.sum() / length
             # A ruled line crosses much of the page and stays thin all the way.
-            keep[i] = length > 0.3 * extent and thick < max(5.0, 0.006 * max(h, w))
-            if keep[i]:
-                widths.append(thick)
-        if not widths:
+            if deep < max(6.0, 0.008 * max(h, w)):
+                level[i] = max(1e-3, float(np.percentile(darkness[box][piece], 40)))
+                thick = max(thick, deep)
+        if not level.any():
             continue
-        thick = int(np.ceil(np.median(widths))) + 2
-        grow = (thick, 1) if axis == 1 else (1, thick)
-        mask = ndi.binary_dilation(keep[labels], np.ones((3, 3)))
-        bare = np.where(mask, 0.0, out)
-        mended = ndi.grey_closing(bare, size=tuple(g + 3 if g > 1 else 1 for g in grow))
-        out = np.where(mask, np.minimum(mended, out), out)
-    return out.astype(np.float32)
+        depth = int(np.ceil(thick)) + 2
+        mask = level[labels]
+        mask = ndi.maximum_filter1d(mask, 3, 0) if axis == 1 else ndi.maximum_filter1d(mask, 3, 1)
+        ruled = mask > 0
+        floor = mask + 0.3 * np.maximum(solid - mask, 0.0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            above_line = np.clip((darkness - floor) / np.maximum(solid - floor, 0.02), 0.0, 1.0)
+        bare = np.where(ruled, 0.0, out)
+        size = (depth + 3, 1) if axis == 1 else (1, depth + 3)
+        crossing = ndi.grey_closing(bare, size=size)
+        paler = mask < 0.75 * solid
+        kept = np.where(paler, np.maximum(above_line, np.minimum(crossing, out) * (out > 0.35)), np.minimum(crossing, out))
+        out = np.where(ruled, kept, out).astype(np.float32)
+    return out
 
 
 def _drop_specks_and_edges(alpha: np.ndarray) -> np.ndarray:
@@ -202,6 +219,22 @@ class Line:
     x_height: float
     top: int = 0
     left: int = 0
+
+
+def comfortable_size(gray: np.ndarray) -> np.ndarray:
+    """Shrink a photo so lines are about ``_PITCH`` pixels apart.
+
+    That keeps letters around 36 pixels tall, plenty for a 300 dpi print, and
+    makes a 12 megapixel photo of large writing as quick as a small one.
+    """
+    h, w = gray.shape
+    k = min(1.0, 1300.0 / max(h, w))
+    small = np.asarray(Image.fromarray(gray).resize((max(16, round(w * k)), max(16, round(h * k))), Image.BOX))
+    pitch = _line_pitch(_deskew(ink_from_photo(small)) > 0.4) / k
+    if pitch <= 1.15 * _PITCH:
+        return gray
+    shrink = _PITCH / pitch
+    return np.asarray(Image.fromarray(gray).resize((max(16, round(w * shrink)), max(16, round(h * shrink))), Image.BOX))
 
 
 def find_lines(alpha: np.ndarray) -> List[Line]:
@@ -252,27 +285,37 @@ def _deskew(alpha: np.ndarray) -> np.ndarray:
 
 
 def _line_pitch(mask: np.ndarray) -> float:
-    """Distance between lines, from how the row totals repeat down the page."""
-    rows = mask.sum(1).astype(np.float64)
-    inked = np.nonzero(rows > 0)[0]
-    rows = rows[inked[0]: inked[-1] + 1]
-    labels, count = ndi.label(mask, np.ones((3, 3)))
-    heights = np.array([b[0].stop - b[0].start for b in ndi.find_objects(labels)], float)
-    areas = np.bincount(labels.ravel(), minlength=count + 1)[1:].astype(float)
-    order = np.argsort(heights)
-    # Height of the component holding the middle bit of ink: roughly one word.
-    typical = heights[order][np.searchsorted(np.cumsum(areas[order]), areas.sum() / 2)]
-    if len(rows) < 2.2 * typical:
-        return float(max(typical * 1.6, len(rows)))
-    smooth = ndi.gaussian_filter1d(rows - rows.mean(), max(1.0, typical * 0.08))
-    full = np.correlate(smooth, smooth, "full")[len(smooth) - 1:]
-    full = full / np.maximum(1, len(smooth) - np.arange(len(smooth)))
-    lo, hi = int(max(6, 0.7 * typical)), int(min(len(full) - 2, 5.0 * typical))
-    if hi <= lo + 2:
-        return float(typical * 1.6)
-    lags = np.arange(lo, hi)
-    peaks = [k for k in lags if full[k] >= full[k - 1] and full[k] >= full[k + 1] and full[k] > 0.12 * full[0]]
-    return float(peaks[0] if peaks else 1.6 * typical)
+    """Distance between lines, from how the row totals repeat down the page.
+
+    Measured in upright strips, because writing drifts up or down across a page
+    and would blur totals taken over its full width. Loops that touch the next
+    line don't matter here, as they would if we measured connected shapes.
+    """
+    h, w = mask.shape
+    rows = np.nonzero(mask.any(1))[0]
+    mask = mask[rows[0]: rows[-1] + 1]
+    h = len(mask)
+    shortest = max(10, int(7 * pen_width(mask[:, :: max(1, w // 1500)].astype(np.float32))))
+    total = np.zeros(h)
+    for strip in np.array_split(np.arange(w), 8):
+        line = mask[:, strip].sum(1).astype(np.float64)
+        if line.sum() < 40:
+            continue
+        line = ndi.gaussian_filter1d(line, max(1.0, 0.12 * shortest))
+        line -= ndi.uniform_filter1d(line, min(h, 12 * shortest))
+        padded = np.fft.rfft(line, 2 * h)
+        match = np.fft.irfft(padded * np.conj(padded))[:h]
+        if match[0] > 0:
+            total += match / match[0] * np.sqrt(line.std() + 1e-9)
+    lags = np.arange(shortest, max(shortest + 1, int(0.75 * h)))
+    lags = lags[lags < h - 2]
+    if len(lags) > 3 and total[0] > 0:
+        fair = total / total[0] * h / np.maximum(h - np.arange(h), 0.25 * h)
+        peaks = [k for k in lags if fair[k] >= fair[k - 1] and fair[k] >= fair[k + 1] and fair[k] > 0.12]
+        if peaks:
+            best = max(fair[k] for k in peaks)
+            return float(next(k for k in peaks if fair[k] > 0.6 * best))
+    return float(max(1.15 * h, 2.0 * shortest))  # a single line
 
 
 def _track_lines(page: np.ndarray, pitch: float) -> List[np.ndarray]:

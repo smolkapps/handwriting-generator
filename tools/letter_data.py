@@ -156,7 +156,8 @@ def font_word(font: dict, folder: str, text: str, rng: random.Random, nrng):
             im, l, t = _vary(im, l, t, 0.5 if joined else 1.0, rng)
         r = int(round(up - t + rng.gauss(0, wobble) * xh))
         c = int(round(xs[i] + l - left))
-        r, c = min(max(r, 0), h - im.shape[0]), min(max(c, 0), w - im.shape[1])
+        im = im[max(0, -r): h - r, max(0, -c): w - c]
+        r, c = max(r, 0), max(c, 0)
         stack[i, r: r + im.shape[0], c: c + im.shape[1]] = im
     cuts = [x - left for x in xs] + [adv + shift - left]
     cuts = _between(stack, cuts, up, xh, font["slant"])

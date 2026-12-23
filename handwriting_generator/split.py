@@ -16,6 +16,8 @@ from scipy import ndimage as ndi
 NOBODY = 255
 _INK = 0.12
 _EIGHT = np.ones((3, 3), bool)
+_TALL = frozenset("bdfhklt" "ABCDEFGHIJKLMNOPQRSTUVWXYZ" "0123456789" "!?()&@#/$%'\"")
+_TAILED = frozenset("fgjpqyz" "GJQYZ" ",;()&@#/$%")
 _FLOATS = {"i": 3.0, "j": 3.0, "!": 2.0, "?": 2.0, ";": 2.0, ":": 2.0, '"': 2.0, "%": 2.0, "t": 1.5, "T": 1.2, "f": 1.2}
 
 
@@ -46,7 +48,33 @@ def owners(
         _claim(out, mask, 0, top, top, text, centres, baseline, x_height, lean, above=True)
     if bottom < h:
         _claim(out, mask, bottom, h, bottom - 1, text, centres, baseline, x_height, lean, above=False)
+    _return_fragments(out, n)
     return out
+
+
+def _return_fragments(out: np.ndarray, n: int) -> None:
+    """Give bits cut off from their letter to the neighbour they're still part of.
+
+    A steep connecting stroke runs nearly along the split and can cross it more
+    than once, which leaves slivers of one letter filed under the other.
+    """
+    for i, box in enumerate(ndi.find_objects((out + 1).astype(np.int32) * (out != NOBODY), n)):
+        if box is None:
+            continue
+        rows = slice(max(0, box[0].start - 1), box[0].stop + 1)
+        cols = slice(max(0, box[1].start - 1), box[1].stop + 1)
+        here = out[rows, cols]
+        labels, count = ndi.label(here == i, _EIGHT)
+        if count < 2:
+            continue
+        sizes = np.bincount(labels.ravel(), minlength=count + 1)
+        sizes[0] = 0
+        for k in np.nonzero((sizes > 0) & (sizes < 0.4 * sizes.max()))[0]:
+            piece = labels == k
+            around = here[ndi.binary_dilation(piece, _EIGHT) & ~piece]
+            around = around[(around != NOBODY) & (around != i)]
+            if len(around):
+                here[piece] = np.bincount(around).argmax()
 
 
 def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean, above) -> None:
@@ -72,15 +100,14 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
         here = owned[box]
         votes = voters.get(i)
         if votes:
-            letters = sorted(set(votes))
-            share = np.bincount(votes, minlength=len(text))
-            main = int(share.argmax())
-            if len(letters) == 1 or share[main] >= 0.8 * share.sum():
-                here[piece] = main
+            share = np.bincount(votes, minlength=len(text)).astype(float)
+            fits = _TALL if above else _TAILED
+            likely = [i for i in np.nonzero(share)[0] if text[i] in fits]
+            allowed = np.array(likely or np.nonzero(share)[0])
+            if len(allowed) == 1:
+                # Only one of them is a letter that reaches up (or down) here.
+                here[piece] = allowed[0]
             else:
-                # Grows from several letters (touching ascenders): divide by column,
-                # but only among those letters.
-                allowed = np.array(letters)
                 here[piece] = allowed[np.abs(here[piece][:, None].astype(int) - allowed[None]).argmin(1)]
             continue
         ys, xs = np.nonzero(piece)
@@ -96,22 +123,26 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
 def settle_cuts(
     ink: np.ndarray, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
 ) -> List[float]:
-    """Nudge each split to the thinnest place nearby, usually mid-connector."""
+    """Nudge each split to the cleanest place nearby, usually mid-connector.
+
+    Cleanest means crossing one thin stroke, or none. Crossing two would slice
+    into a letter, such as the left side of an "a" or "e".
+    """
     cuts = [float(c) for c in cuts]
     if len(cuts) < 3:
         return cuts
-    cols, left = _upright_columns(ink, baseline, x_height, lean)
-    reach = 0.16 * x_height
-    out = list(cuts)
+    amount, strokes, left = _upright_columns(ink, baseline, x_height, lean)
+    reach, out = 0.3 * x_height, list(cuts)
     for i in range(1, len(cuts) - 1):
         lo = max(cuts[i] - reach, out[i - 1] + 0.15 * x_height)
         hi = min(cuts[i] + reach, cuts[i + 1] - 0.15 * x_height)
         if hi <= lo:
             continue
         spots = np.arange(lo, hi, max(0.5, x_height / 60))
-        amount = np.interp(spots - left, np.arange(len(cols)) + 0.5, cols) / x_height
+        at = np.clip(np.round(spots - left - 0.5).astype(np.int64), 0, len(amount) - 1)
         away = (spots - cuts[i]) / reach
-        out[i] = float(spots[int(np.argmin(amount + 0.12 * away**2))])
+        price = amount[at] / x_height + 0.12 * np.maximum(strokes[at] - 1.0, 0.0) + 0.16 * away**2
+        out[i] = float(spots[int(np.argmin(price))])
     return out
 
 
@@ -220,16 +251,22 @@ def _centre(ink, x, height, baseline, x_height, lean) -> Optional[Tuple[float, f
 
 
 def _upright_columns(ink: np.ndarray, baseline: float, x_height: float, lean: float):
-    """Ink per column of the word's body after undoing the lean; and column 0's x."""
-    h, w = ink.shape
-    a, b = max(0, int(baseline - 1.3 * x_height)), min(h, int(baseline + 0.3 * x_height) + 1)
-    ys, xs = np.nonzero(ink[a:b] > _INK)
-    if not len(xs):
-        return np.zeros(w), 0.0
-    at = xs + 0.5 - lean * (baseline - (ys + a) - 0.5)
-    left = float(np.floor(at.min())) - 2
-    cols = np.bincount((at - left).astype(np.int64), weights=ink[a:b][ys, xs])
-    return ndi.gaussian_filter1d(cols, 0.6), left
+    """For each upright column of the body: ink, strokes crossed, and column 0's x."""
+    a, b = max(0, int(baseline - 1.3 * x_height)), min(ink.shape[0], int(baseline + 0.3 * x_height) + 1)
+    body_ink = ink[a:b]
+    up = baseline - np.arange(a, b) - 0.5
+    moves = lean * up
+    left = -int(np.ceil(max(0.0, moves.max(initial=0.0)))) - 1
+    width = ink.shape[1] + int(np.ceil(np.abs(moves).max(initial=0.0))) * 2 + 3
+    upright = np.zeros((b - a, width), np.float32)
+    at = np.arange(ink.shape[1])
+    for r in range(b - a):
+        x = np.round(at - moves[r]).astype(np.int64) - left
+        ok = (x >= 0) & (x < width)
+        upright[r, x[ok]] = body_ink[r, ok]
+    on = upright > 0.35
+    strokes = (on[1:] & ~on[:-1]).sum(0) + on[0]
+    return ndi.gaussian_filter1d(upright.sum(0), 0.6), ndi.maximum_filter1d(strokes, 3).astype(float), float(left)
 
 
 def _runs(on: np.ndarray):

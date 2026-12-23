@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw
 from .align import Match, View, align, fit_view, look, read_line
 from .errors import HandwritingError
 from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
-from .ink import Line, body_guesses, find_lines, ink_from_photo, lean, pen_width
-from .letters import ROWS, UNIT, LetterModel, model
+from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
+from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
 from .split import NOBODY, body, describe_joins, owners, profile, settle_cuts
 
@@ -39,7 +39,7 @@ def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn:
     words = clean_text(text).split()
     if not words:
         raise HandwritingError("Type what the page says so each letter can be matched.")
-    page = ink_from_photo(np.asarray(open_photo(image, crop=crop, turn=turn)))
+    page = ink_from_photo(comfortable_size(np.asarray(open_photo(image, crop=crop, turn=turn))))
     lines = find_lines(page)
     if not lines:
         raise HandwritingError("No lines of writing were found in that photo.")
@@ -130,21 +130,25 @@ def _read_page(
     middle = float(leans[order][np.searchsorted(np.cumsum(ink[order]), ink.sum() / 2)])
     middle = _settle_lean(middle, usual, 60)
     leans = np.clip(leans, middle - 0.12, middle + 0.12)
-    views = [fit_view(m, ln.alpha, t, body_guesses(ln.alpha)) for ln, t in zip(lines, leans)]
-    # One person writes one size on one page: let good lines settle doubtful ones.
-    sizes = np.array([v.x_height for v, _ in views])
-    costs = np.array([c for _, c in views])
-    typical = float(np.median(sizes[costs <= np.median(costs)]))
-    for i, (view, cost) in enumerate(views):
-        if not 0.75 < view.x_height / typical < 1.33:
-            tries = [(b, typical) for b, _ in body_guesses(lines[i].alpha)] + [(view.baseline, typical)]
-            views[i] = min((fit_view(m, lines[i].alpha, leans[i], tries), (view, cost + 0.35)), key=lambda t: t[1])
-    where = _spread_words(m, [v for v, _ in views], words)
+    # One person writes one size on one page: find it from the fullest lines, then
+    # only look for where the baseline is on the others.
+    fullest = np.argsort(-ink)[:4]
+    fits = {i: fit_view(m, lines[i].alpha, leans[i], body_guesses(lines[i].alpha)) for i in fullest}
+    typical = float(np.median([v.x_height for v, _, _ in fits.values()]))
+    for i, ln in enumerate(lines):
+        if i in fits and 0.8 < fits[i][0].x_height / typical < 1.25:
+            continue
+        bases: List[float] = []
+        for base, _ in body_guesses(ln.alpha):
+            if all(abs(base - b) > 0.15 * typical for b in bases):
+                bases.append(base)
+        fits[i] = fit_view(m, ln.alpha, leans[i], [(b, typical) for b in bases[:4]])
+    where = _spread_words([fits[i][:2] for i in range(len(lines))], words)
     read = []
     for i, ln in enumerate(lines):
         mine = [k for k, at in enumerate(where) if at == i]
         if mine:
-            view = views[i][0]
+            view = fits[i][0]
             view, found, _ = read_line(
                 m, ln.alpha, [words[k] for k in mine], leans[i], [(view.baseline, view.x_height)],
             )
@@ -165,17 +169,14 @@ def _read_page(
     return made, [w for k, w in enumerate(words) if k not in seen]
 
 
-def _spread_words(m: LetterModel, views: List[View], words: List[str]) -> List[Optional[int]]:
+def _spread_words(lines: Sequence[Tuple[View, Reading]], words: List[str]) -> List[Optional[int]]:
     """Which line each word is on, from aligning the whole text to the whole page."""
-    gap = np.zeros((ROWS, 2 * UNIT), np.float32)
-    strip, starts, x = [], [], 0
-    for v in views:
-        starts.append(x)
-        strip += [v.image, gap]
-        x += v.image.shape[1] + gap.shape[1]
-    page = np.concatenate(strip, 1)
-    found, _ = align(m.read(page), page, words, band=0.16 if len(views) > 3 else None)
-    edges = np.array(starts[1:] + [x])
+    gap = 2 * UNIT
+    blank = np.zeros((ROWS, gap), np.float32)
+    page = np.concatenate([part for v, _ in lines for part in (v.image, blank)], 1)
+    reading = Reading.joined([r for _, r in lines], gap)
+    found, _ = align(reading, page, words, band=0.16 if len(lines) > 3 else None)
+    edges = np.cumsum([v.image.shape[1] + gap for v, _ in lines])
     return [None if f is None else int(np.searchsorted(edges, 0.5 * (f.cuts[0] + f.cuts[-1]), "right"))
             for f in found]
 
