@@ -119,6 +119,8 @@ class Scribe:
                     self._gaps[pair].append(join[0])
                     self._gaps[""].append(join[0])
         self._by_char = {c: np.array(v) for c, v in by_char.items()}
+        self._before_kind = np.array([_kind(c, True) for c in self._before.tolist()], "<U7")
+        self._after_kind = np.array([_kind(c, False) for c in self._after.tolist()], "<U7")
         # How far this person reaches above and below the line, which decides how much
         # room their lines need.
         self.tall = self._reach("bdhkl" + _CAPITALS, 1, 1.75)
@@ -229,8 +231,8 @@ class Scribe:
         """How badly each sample suits this spot, before considering its neighbours."""
         doubt = np.maximum(0.0, 1.0 - self._score[ids] / DOUBTFUL)
         return (0.8 * (1.0 - self._score[ids]) + 1.8 * doubt + self._odd[ids] + TIRED * self._tired[ids]
-                + _strangeness(self._before[ids], before, leaving=True)
-                + _strangeness(self._after[ids], after, leaving=False)
+                + _strangeness(self._before[ids], self._before_kind[ids], before, leaving=True)
+                + _strangeness(self._after[ids], self._after_kind[ids], after, leaving=False)
                 + 2.5 * np.abs(np.log(np.maximum(self._pen[ids], 0.02) / max(self.pen, 0.02))))
 
     def _hops(self, a: np.ndarray, b: np.ndarray, chance: float) -> np.ndarray:
@@ -405,12 +407,11 @@ def _slide(out_height, out_slope, in_height, in_slope):
     return slide, in_height - out_height - slope * slide * steep
 
 
-def _strangeness(seen: np.ndarray, wanted: str, leaving: bool) -> np.ndarray:
-    """Cost of a sample whose neighbour was ``seen`` where ``wanted`` is needed."""
+def _strangeness(seen: np.ndarray, kinds: np.ndarray, wanted: str, leaving: bool) -> np.ndarray:
+    """Cost of a sample whose neighbour was ``seen``, one of ``kinds``, where ``wanted`` is needed."""
     same = seen == wanted
     edge = (seen == "") != (wanted == "")
-    kind = np.array([_kind(c, leaving) == _kind(wanted, leaving) for c in seen.tolist()], bool)
-    return np.where(same, 0.0, np.where(edge, 0.75, np.where(kind, 0.22, 0.42)))
+    return np.where(same, 0.0, np.where(edge, 0.75, np.where(kinds == _kind(wanted, leaving), 0.22, 0.42)))
 
 
 @functools.lru_cache(maxsize=512)
