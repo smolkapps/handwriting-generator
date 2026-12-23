@@ -121,6 +121,8 @@ def test_too_much_text_is_kept_and_explained(open_page, studio_url, give_hand):
     assert len(text.input_value()) > most
     page.wait_for_timeout(600)
     expect(page.get_by_role("button", name="Try again")).to_have_count(0)  # it would only fail again
+    page.get_by_role("button", name="Download PDF").click()
+    expect(page.locator(".toast")).to_have_count(0)
 
 
 def test_letters_it_has_not_learned_are_named(open_page, studio_url, give_hand):
@@ -128,7 +130,8 @@ def test_letters_it_has_not_learned_are_named(open_page, studio_url, give_hand):
     text.fill("\u201cQuiet\u201d caf\u00e9, isn\u2019t it")
     note = page.locator(".text-notice")
     expect(note).to_contain_text(
-        "Not in Letters home yet: Q, \u00e9, quotation mark, comma, apostrophe. The page uses a built-in style for them.")
+        "Not in Letters home yet: Q, quotation mark, comma, apostrophe. The page uses a built-in style for them.")
+    expect(note).to_contain_text("Always in the built-in style: \u00e9.")  # so nobody is sent off to write it
 
     # The words to write are the ones from the page that have those letters, not whatever comes next.
     note.get_by_role("link", name="Write 2 words to add them").click()

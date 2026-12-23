@@ -8,7 +8,7 @@ import { link } from "../router.js";
 import { SplitEditor } from "../split-editor.js";
 import { HOW_TO_CHECK } from "./check.js";
 import {
-  button, confirmDialog, linkButton, list, openDialog, pageHead, toast, toastError, whileBusy,
+  button, confirmDialog, field, linkButton, list, openDialog, pageHead, toast, toastError, whileBusy,
 } from "../ui.js";
 
 /** result: a LearnResult. onMore() goes back for more; onRemoved() follows a successful undo. */
@@ -88,38 +88,62 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
         deleteWithUndo(hand.id, word, () => change(1));
       },
     });
-    const save = button("Save the lines", {
+    let editor;
+    let moved = false; // the lines are new, so leaving them as they are is an answer too
+    const note = h("p", { class: "check-reason", role: "status" });
+    const stage = h("div", { class: "check-stage" });
+    const said = field("This says", h("input", {
+      type: "text", maxlength: 40, autocomplete: "off", autocapitalize: "off", spellcheck: "false", value: word.text,
+      oninput: () => {
+        if (sameLength()) editor.relabel(typed());
+        offerSave();
+      },
+    }));
+    const typed = () => said.input.value.trim();
+    const sameLength = () => [...typed()].length === [...word.text].length;
+    const offerSave = () => { save.disabled = !moved && !editor.changed && typed() === word.text; };
+    const show = () => {
+      editor = new SplitEditor(hand.id, word, { onChange: offerSave });
+      replace(stage, editor.el);
+      offerSave();
+    };
+    const save = button("Save changes", {
       kind: "primary",
-      hidden: true,
-      onclick: () => whileBusy(save, "Saving", async () => {
-        try {
-          const cuts = editor.cuts.map((c) => Number(c.toFixed(2)));
-          const saved = await api.saveWord(hand.id, word.id, { cuts });
-          if (word.status === "review") toCheck -= 1;
-          Object.assign(word, saved);
-          showActions();
-          dialog.close();
-          toast("Saved.");
-        } catch (error) {
-          toastError(error);
-        }
-      }),
+      onclick: () => {
+        if (!typed() || /\s/.test(typed())) return said.showError("Type one word, without spaces.");
+        return whileBusy(save, "Saving", async () => {
+          const finished = sameLength();
+          const changes = { text: typed() };
+          if (finished) changes.cuts = editor.cuts.map((c) => Number(c.toFixed(2)));
+          try {
+            const saved = await api.saveWord(hand.id, word.id, changes);
+            if (word.status === "review") toCheck -= 1;
+            Object.assign(word, saved);
+            showActions();
+            if (finished) {
+              dialog.close();
+              toast("Saved.");
+            } else {
+              moved = true;
+              note.textContent = "The lines have moved. Check them.";
+              show();
+            }
+          } catch (error) {
+            said.showError(error.message);
+          }
+        });
+      },
     });
-    const editor = new SplitEditor(hand.id, word, { onChange: () => { save.hidden = false; } });
-    const dialog = openDialog(word.text, [
-      h("p", {}, HOW_TO_CHECK),
-      h("div", { class: "check-stage" }, editor.el),
-    ], {
-      actions: [save, remove,
-        h("a", { class: "btn quiet", href: `${link("hands", hand.id, "check")}?word=${word.id}` }, "Change what it says")],
-    });
+    show();
+    const dialog = openDialog("Look at this word", [h("p", {}, HOW_TO_CHECK), note, stage, said], { actions: [save, remove] });
   }
 
   const title = h("span", {}, `${count(left, "word")} learned`);
   return h("div", {},
     pageHead(title, { back }),
     review > 0 && h("p", { class: "lead" },
-      `${review === 1 ? "One of them needs" : `${review} of them need`} checking before ${review === 1 ? "it is" : "they are"} used.`),
+      `${review === 1 ? "One of them needs" : `${review} of them need`} checking before ${review === 1 ? "it is" : "they are"} used.${
+        hand.needs_review > review ? ` With the ones from before, there are ${hand.needs_review} to check.` : ""}`),
     h("p", {}, "If part of a word is cut off, or it has a piece of another word on it, choose that word to delete or correct it."),
     h("ul", { class: "ink-strip learned" }, added.map(learnedWord)),
     skippedList(skipped),

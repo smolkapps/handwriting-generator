@@ -16,6 +16,7 @@ const SAME_BY_HAND = { "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"
 /** What the built-in style can draw. Anything else is left off the page. */
 const DRAWABLE = /[ -\u017e\u2013-\u2026\u20ac\u2122]/;
 export const canBeDrawn = (c) => DRAWABLE.test(c);
+export const canBeLearned = (c) => CHARSET.has(SAME_BY_HAND[c] || c);
 
 /** Marks too small to make out on their own, or that screen readers skip. */
 const NAMES = {
@@ -76,14 +77,14 @@ export function facts(hand) {
   return `${lead}${learned}${hand.needs_review ? `, ${count(hand.needs_review, "word")} to check` : ""}.`;
 }
 
-/** "This handwriting joins 86% of its letters and leans 12 degrees to the right." */
+/** "The letters are 86% joined. The writing leans 12 degrees to the right." */
 export function traitsLine(traits) {
   const joined = Math.round(traits.joined * 100);
   const lean = Math.round(Math.abs(traits.slant_deg));
-  const joins = joined < 5 ? "This handwriting keeps its letters apart" : `This handwriting joins ${joined}% of its letters`;
+  const joins = joined < 5 ? "The letters are not joined" : `The letters are ${joined}% joined`;
   const leans = lean < 2
     ? "stands upright" : `leans ${lean} degrees to the ${traits.slant_deg > 0 ? "right" : "left"}`;
-  return `${joins} and ${leans}.`;
+  return `${joins}. The writing ${leans}.`;
 }
 
 export function suggestName({ writer, side, style }, taken = []) {

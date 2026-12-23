@@ -123,11 +123,12 @@ const missingPage = () => ({
 function errorPage(error) {
   const gone = error.code === "not_found";
   const retry = () => render();
-  if (error.code === "offline") addEventListener("online", retry, { once: true });
+  // The browser saying it is online doesn't mean the site can be reached yet, so ask the site itself.
+  const waiting = error.code === "offline" && setInterval(() => api.me().then(retry, () => { /* still away */ }), 6000);
   const shown = error instanceof ApiError ? error : new Error("Something went wrong on this page.");
   return {
     title: gone ? "Not found" : "Problem",
-    leave: () => removeEventListener("online", retry),
+    leave: () => clearInterval(waiting),
     el: h("div", { class: "page narrow" },
       pageHead(gone ? "Not found" : "This page couldn\u2019t open"),
       problem(shown, gone ? null : retry),

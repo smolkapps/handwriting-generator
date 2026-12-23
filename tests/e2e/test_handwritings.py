@@ -115,6 +115,11 @@ def test_a_studio_that_does_not_answer(open_page, studio_url, give_hand, shot):
     page.unroute("**/api/hands")
     page.get_by_role("button", name="Try again").click()
     expect(page.get_by_role("link", name=re.compile("Still here")).first).to_be_visible()
+    page.route("**/api/hands", lambda route: route.abort())
+    page.reload()
+    expect(page.get_by_text("Can't connect")).to_be_visible()
+    page.unroute("**/api/hands")  # left alone, it comes back by itself
+    expect(page.get_by_role("link", name=re.compile("Still here")).first).to_be_visible(timeout=12000)
 
 
 def test_the_whole_way_by_keyboard(open_page, studio_url, give_hand, browser):
@@ -205,3 +210,24 @@ def test_importing_a_copy_gives_it_its_own_name(open_page, studio_url, give_hand
     page.get_by_label("Import a file").set_input_files(tmp_path / "copy.zip")
     expect(page.get_by_role("heading", name="Only one 2")).to_be_visible()
     expect(page.get_by_text("so this copy is called \u201cOnly one 2\u201d")).to_be_visible()
+
+
+def test_a_double_tap_creates_one_handwriting(open_page, studio_url, give_hand):
+    """The second tap could land after the first had finished and before the screen changed."""
+    page = open_page(f"{studio_url}/#/new", "phone")
+    page.get_by_label("Name for this handwriting").fill("Only once")
+    held = []
+    next_screen = re.compile(r"/api/hands/only-once$")
+    page.route(next_screen, lambda route: route.continue_() if held else held.append(route))  # it is slow to open
+    create = page.get_by_role("button", name="Create handwriting")
+    create.tap()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    create.tap(timeout=2000)
+    page.wait_for_timeout(300)
+    hands = page.request.get(f"{studio_url}/api/hands").json()["hands"]
+    assert [h["name"] for h in hands].count("Only once") == 1
+    held[0].continue_()
+    expect(page.get_by_role("heading", name="Add writing")).to_be_visible()

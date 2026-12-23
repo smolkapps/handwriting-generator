@@ -19,6 +19,7 @@ export async function whileBusy(btn, label, work) {
   if (btn.getAttribute("aria-disabled") === "true") return undefined;
   const before = [...btn.childNodes];
   btn.setAttribute("aria-disabled", "true");
+  clearWaitingToast(); // it was about the last try
   if (label) replace(btn, label);
   try {
     return await work();

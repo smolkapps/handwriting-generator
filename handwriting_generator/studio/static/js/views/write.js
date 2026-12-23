@@ -3,7 +3,7 @@
 import { api } from "../api.js";
 import { h, replace, setStyle } from "../dom.js";
 import {
-  canBeDrawn, charName, facts, isUsable, notLearned, specimen, wordsToWrite,
+  canBeDrawn, canBeLearned, charName, facts, isUsable, notLearned, specimen, wordsToWrite,
 } from "../handwriting.js";
 import { PagePreview } from "../page-preview.js";
 import { link } from "../router.js";
@@ -71,10 +71,11 @@ export async function writeView(_, { hand: asked } = {}) {
       return `${all.slice(0, 12).join(", ")}${all.length > 12 ? ` and ${all.length - 12} more` : ""}`;
     };
     const gaps = hand ? notLearned(hand, area.value) : [];
-    const borrowed = names(gaps.filter(canBeDrawn));
+    const borrowed = names(gaps.filter(canBeLearned));
+    const always = hand ? names(gaps.filter((c) => canBeDrawn(c) && !canBeLearned(c))) : "";
     const lost = names([...new Set(area.value)].filter((c) => /[^\s\p{C}\p{M}]/u.test(c) && !canBeDrawn(c)));
     const wanted = hand ? wordsToWrite(hand, area.value) : [];
-    const now = `${hand?.id} ${borrowed} ${lost} ${wanted.join(" ")} ${size > most && size}`;
+    const now = `${hand?.id} ${borrowed} ${always} ${lost} ${wanted.join(" ")} ${size > most && size}`;
     if (now === noticed) return; // screen readers would read it out again
     noticed = now;
     replace(notice,
@@ -87,6 +88,7 @@ export async function writeView(_, { hand: asked } = {}) {
         !hand.writer && wanted.length > 0 && h("a", {
           href: `${link("hands", hand.id, "add", "screen")}?${new URLSearchParams({ words: wanted.join(" ") })}`,
         }, `Write ${wanted.length === 1 ? "a word" : `${wanted.length} words`} to add them`)),
+      always && h("p", {}, `Always in the built-in style: ${always}.`),
       lost && h("p", {}, `Left out because they can\u2019t be drawn: ${lost}.`));
   }
 
@@ -185,6 +187,7 @@ export async function writeView(_, { hand: asked } = {}) {
       kind,
       onclick: () => {
         if (!state.text.trim()) { area.focus(); noticed = ""; replace(notice, h("p", {}, "Type something first.")); return undefined; }
+        if ([...state.text].length > most) { area.focus(); return undefined; } // the notice under it says why
         return whileBusy(btn, "Making it", async () => {
           try {
             await deliver(await makeFile(format));

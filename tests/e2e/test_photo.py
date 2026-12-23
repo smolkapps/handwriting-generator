@@ -118,6 +118,8 @@ def test_files_that_are_not_photos(open_page, studio_url, give_hand, shot):
     choose(page, name="notes.jpg", data=b"this is not a photo")
     expect(page.get_by_text("couldn't be opened as a photo")).to_be_visible()
     shot(page, "photo-unreadable")
+    choose(page, name="letters.zip", data=b"PK", kind="application/zip")
+    expect(page.get_by_text("That file is not a photo or a PDF.")).to_be_visible()
     choose(page, name="huge.jpg", data=b"\xff" * (32 << 20))
     expect(page.get_by_text(re.compile(r"That file is 32 MB\. Use one under 30 MB"))).to_be_visible()
     choose(page, name="letter.jpg", data=pen.photographed(LETTER))

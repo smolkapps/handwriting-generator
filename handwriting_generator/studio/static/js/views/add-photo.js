@@ -121,9 +121,14 @@ export async function photoWriting({ hand, way, showResult }) {
   }
 
   async function sendPhoto(file, sheet = false) {
+    const refuse = (message) => (image ? toast(message, { stay: true }) : chooseStep(new Error(message), { sheet }));
     const { image_bytes: most } = session.me.limits;
+    if (file.type && !/^image\/|^application\/pdf$/.test(file.type)) {
+      refuse("That file is not a photo or a PDF. Choose one of those.");
+      return;
+    }
     if (file.size > most) {
-      chooseStep(new Error(`That file is ${Math.ceil(file.size / 1048576)} MB. Use one under ${Math.floor(most / 1048576)} MB.`));
+      refuse(`That file is ${Math.ceil(file.size / 1048576)} MB. Use one under ${Math.floor(most / 1048576)} MB.`);
       return;
     }
     const bar = h("progress", { max: 1, value: 0, "aria-label": "Sending the photo" });

@@ -25,12 +25,11 @@ async function everyWord(id, filter) {
   }
 }
 
-/** Words still to check, or every word with a certain letter when one is asked for, or one word by itself. */
+/** Words still to check, or every word with a certain letter when one is asked for. */
 export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   const hand = await api.hand(id);
-  const one = startAt && !letter;
-  const filter = letter ? { letter } : one ? {} : { status: "review" };
-  const words = (await everyWord(id, filter)).filter((w) => !one || w.id === startAt);
+  const filter = letter ? { letter } : { status: "review" };
+  const words = await everyWord(id, filter);
   let position = Math.max(0, words.findIndex((w) => w.id === startAt));
   let editor = null;
   let shownAt = 0;
@@ -51,7 +50,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   const skip = button("Skip", { onclick: () => show(position + 1) });
 
   const working = h("div", { class: "check" },
-    !one && h("div", { class: "check-head" }, progress, h("div", { class: "actions" }, previous, skip)),
+    h("div", { class: "check-head" }, progress, h("div", { class: "actions" }, previous, skip)),
     h("p", { class: "check-help" }, HOW_TO_CHECK),
     reason, stage, text,
     h("div", { class: "actions sticky-actions" }, good, remove));
@@ -165,8 +164,8 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   async function finished() {
     const left = words.filter((w) => w.status === "review").length;
     const lead = !words.length
-      ? one ? "The word was deleted." : "There is nothing to check."
-      : left ? `${count(left, "word")} skipped. They won\u2019t be used until they are checked.` : one ? "The word was saved." : "There is nothing left to check.";
+      ? "There is nothing to check."
+      : left ? `${count(left, "word")} skipped. They won\u2019t be used until they are checked.` : "There is nothing left to check.";
     replace(el, pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }),
       h("p", { class: "lead" }, lead),
       h("div", { class: "actions" },

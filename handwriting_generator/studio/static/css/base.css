@@ -196,6 +196,9 @@ progress { display: block; width: 100%; height: 8px; margin: 20px 0; accent-colo
   display: flex; align-items: center; gap: 12px; max-width: 560px; padding: 8px 18px; min-height: 52px;
   border-radius: var(--radius); background: var(--text); color: var(--bg); pointer-events: auto;
 }
+/* At the top when the bottom has buttons that must stay in reach. */
+body:has(main .sticky-actions) > .toasts { inset: 64px 0 auto; padding-bottom: 0; }
+dialog > .toasts { inset: 16px 0 auto; padding-bottom: 0; }
 .toast .btn { flex: none; color: inherit; }
 .toast :focus-visible { outline-color: currentColor; }
 

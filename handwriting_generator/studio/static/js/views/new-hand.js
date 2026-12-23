@@ -16,6 +16,7 @@ export function newHandPage(hands) {
   const taken = hands.map((hand) => hand.name);
   const answers = { mine: true, writer: "", side: "right", style: "" };
   let nameIsTheirs = false;
+  let created = false; // a second tap can land after the first one is done and before the screen changes
 
   const nameInput = h("input", {
     type: "text", maxlength: 80, required: true, autocomplete: "off",
@@ -48,6 +49,7 @@ export function newHandPage(hands) {
     novalidate: true,
     onsubmit: (e) => {
       e.preventDefault();
+      if (created) return undefined;
       writer.showError("");
       name.showError("");
       if (!answers.mine && !answers.writer.trim()) return writer.showError("Enter their name.");
@@ -59,6 +61,7 @@ export function newHandPage(hands) {
             name: nameInput.value, writer: answers.mine ? "" : answers.writer.trim(),
             side: answers.side, style: answers.style,
           });
+          created = true;
           if (form.isConnected) go(link("hands", hand.id, "add"));
         } catch (error) {
           name.showError(error.message);

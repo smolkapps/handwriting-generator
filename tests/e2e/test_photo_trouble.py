@@ -74,13 +74,27 @@ def test_a_badly_learned_word_can_be_deleted_from_the_result(open_page, studio_u
     learned.nth(3).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_text("Each line must pass between two letters.")).to_be_visible()
-    save = dialog.get_by_role("button", name="Save the lines")
-    expect(save).to_be_hidden()
+    save = dialog.get_by_role("button", name="Save changes")
+    expect(save).to_be_disabled()
     dialog.get_by_role("slider").first.focus()
     page.keyboard.press("ArrowRight")
     save.click()
     expect(dialog).to_have_count(0)
     expect(page.get_by_text("Saved.")).to_be_visible()
+    expect(page.get_by_role("heading", name=f"{total - 1} words learned")).to_be_visible()
+
+    # So can what it says. A different number of letters needs new lines, which have to be looked at.
+    learned.nth(6).click()
+    says = dialog.get_by_label("This says")
+    says.fill("two words")
+    save.click()
+    expect(dialog.get_by_text("Type one word, without spaces.")).to_be_visible()
+    says.fill("lettering")
+    save.click()
+    expect(dialog.get_by_text("The lines have moved. Check them.")).to_be_visible()
+    expect(dialog.locator(".split-letters span")).to_have_text(list("lettering"))
+    save.click()  # they were right as they are
+    expect(dialog).to_have_count(0)
     expect(page.get_by_role("heading", name=f"{total - 1} words learned")).to_be_visible()
 
     # Once the word has gone for good, nothing offers to bring it back.
