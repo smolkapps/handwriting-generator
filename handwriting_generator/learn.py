@@ -16,12 +16,12 @@ from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
-from .split import NOBODY, body, describe_joins, owners, profile, settle_cuts
+from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, settle_cuts, shape
 
 _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
 
-SURE, USABLE = 0.42, 0.13  # typical letter likeness for "learned" and "check this one"
+SURE, USABLE = 0.17, 0.06  # typical letter likeness for "learned" and "check this one"
 
 
 @dataclass
@@ -53,8 +53,18 @@ def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn:
     return report
 
 
-def learn_strokes(hand: Hand, words: Sequence[Dict[str, Any]]) -> LearnReport:
-    """Learn from words written on screen, one entry per word (see studio-api.md)."""
+def read_known_lines(hand: Hand, lines: List[Line], texts: Sequence[str]) -> Tuple[List[NewWord], List[str]]:
+    """Words from lines whose text and place are both known, as on a printed sheet."""
+    return _read_page(model(), lines, " ".join(texts).split(), _usual_lean(hand))
+
+
+def learn_strokes(
+    hand: Hand, words: Sequence[Dict[str, Any]], source: Optional[str] = None,
+) -> LearnReport:
+    """Learn from words written on screen, one entry per word (see studio-api.md).
+
+    Pass the ``source`` of earlier words to keep one session together.
+    """
     report, new = LearnReport(), []
     usual = _usual_lean(hand)
     for entry in words:
@@ -72,7 +82,7 @@ def learn_strokes(hand: Hand, words: Sequence[Dict[str, Any]]) -> LearnReport:
             new += [w for _, w in made]
         else:
             report.skipped.append({"text": text, "reason": "The letters couldn't be told apart."})
-    report.added = hand.add_words("screen", new)
+    report.added = hand.add_words("screen", new, source=source)
     return report
 
 
@@ -103,7 +113,11 @@ def edit_word(
         word = replace(word, cuts=cuts)
     owner = owners(ink, word.text, word.cuts, word.baseline, word.x_height, word.slant)
     joins = describe_joins(ink, owner, word.cuts, word.baseline, word.x_height, word.slant)
-    return hand.replace_word(replace(word, joins=joins, scores=[], score=1.0, status="ok", reason=""))
+    shapes = [shape(np.where(owner == i, ink, 0.0), word.baseline, word.x_height, word.slant)
+              for i in range(len(word.text))]
+    return hand.replace_word(replace(
+        word, joins=joins, shapes=shapes, scores=[], score=1.0, status="ok", reason="",
+    ))
 
 
 _TYPED = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
@@ -215,6 +229,7 @@ def _file_line(
     if len(text) >= NOBODY:
         return []
     owner = owners(ink, text, cuts, base, size, tilt)
+    drop_crumbs(owner, text, base, size)
     made: List[Tuple[int, NewWord]] = []
     edges = []
     for k, (f, span) in enumerate(zip(matches, spans)):
@@ -243,17 +258,19 @@ def _file_word(f: Match, ink, cuts, base, size, tilt, pen) -> Optional[NewWord]:
         return None
     if size > _STORE_X:
         k = _STORE_X / size
-        shape = (max(1, round(ink.shape[1] * k)), max(1, round(ink.shape[0] * k)))
-        kx, ky = shape[0] / ink.shape[1], shape[1] / ink.shape[0]
-        ink = np.asarray(Image.fromarray(ink.astype(np.float32)).resize(shape, Image.BOX))
+        dims = (max(1, round(ink.shape[1] * k)), max(1, round(ink.shape[0] * k)))
+        kx, ky = dims[0] / ink.shape[1], dims[1] / ink.shape[0]
+        ink = np.asarray(Image.fromarray(ink.astype(np.float32)).resize(dims, Image.BOX))
         cuts, base, size = [c * kx for c in cuts], base * ky, size * ky
     owner = owners(ink, f.text, cuts, base, size, tilt)
     joins = describe_joins(ink, owner, cuts, base, size, tilt)
+    shapes = [shape(np.where(owner == i, ink, 0.0), base, size, tilt) for i in range(len(f.text))]
     empty = [f.text[i] for i in range(len(f.text)) if not (owner == i).any()]
-    sure = likeness >= SURE and float(f.scores.min()) > 0.03 and not empty
+    sure = likeness >= SURE and float(f.scores.min()) > 0.004 and not empty
     return NewWord(
         text=f.text, ink=(np.clip(ink, 0, 1) * 255 + 0.5).astype(np.uint8), baseline=base, x_height=size,
-        slant=tilt, pen=pen, cuts=cuts, joins=joins, scores=[float(s) for s in f.scores], score=likeness,
+        slant=tilt, pen=pen, cuts=cuts, joins=joins, scores=[float(s) for s in f.scores], shapes=shapes,
+        score=likeness,
         status="ok" if sure else "review", reason="" if sure else "Check where the letters split.",
     )
 

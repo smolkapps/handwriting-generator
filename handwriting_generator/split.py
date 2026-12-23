@@ -120,6 +120,47 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
         here[piece] = int(np.argmin(far))
 
 
+_PARTS = frozenset("ij!?:;%\"=")  # letters made of pieces that don't touch
+
+
+def drop_crumbs(owner: np.ndarray, text: str, baseline: float, x_height: float) -> None:
+    """Disown bits that can't belong to their letter: tails from the line above,
+    stray dots, leftovers of ruling. Strokes that nearly touch are kept.
+    """
+    near = max(1, int(round(0.16 * x_height)))
+    for i, box in enumerate(ndi.find_objects((owner + 1).astype(np.int32) * (owner != NOBODY), len(text))):
+        if box is None:
+            continue
+        here = owner[box]
+        labels, count = ndi.label(here == i, _EIGHT)
+        if count < 2:
+            continue
+        sizes = np.bincount(labels.ravel(), minlength=count + 1)
+        sizes[0] = 0
+        main = labels == sizes.argmax()
+        close = ndi.binary_dilation(main, _EIGHT, iterations=near)
+        for k in range(1, count + 1):
+            piece = labels == k
+            if sizes[k] == sizes.max() or (piece & close).any():
+                continue
+            up = (baseline - (np.nonzero(piece.any(1))[0].mean() + box[0].start)) / x_height
+            if text[i] in _PARTS and -0.6 < up < 2.6:
+                continue
+            here[piece] = NOBODY
+
+
+def shape(ink: np.ndarray, baseline: float, x_height: float, lean: float) -> List[float]:
+    """Eight numbers that sum up one letter's form, upright and size-independent."""
+    ys, xs = np.nonzero(ink > 0.3)
+    if not len(xs):
+        return [0.0] * 8
+    up = (baseline - ys - 0.5) / x_height
+    across = (xs + 0.5) / x_height - lean * up
+    left, wide = across.min(), max(1e-3, float(np.ptp(across)))
+    return [wide, float(up.max()), float(up.min()), len(xs) / x_height**2 * 10.0,
+            float((across.mean() - left) / wide), float(up.mean()), float(across.std()), float(up.std())]
+
+
 def settle_cuts(
     ink: np.ndarray, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
 ) -> List[float]:
@@ -274,4 +315,4 @@ def _runs(on: np.ndarray):
     return list(zip(np.nonzero(edge == 1)[0], np.nonzero(edge == -1)[0]))
 
 
-__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "owners", "profile", "settle_cuts"]
+__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "settle_cuts", "shape"]

@@ -221,3 +221,11 @@ progress { display: block; width: 100%; height: 8px; margin: 20px 0; accent-colo
 @media (prefers-reduced-motion: no-preference) {
   .btn, .choice > span { transition: background-color 0.12s, border-color 0.12s; }
 }
+
+/* The page a one-time link opens on another device. */
+.notice { max-width: 480px; padding: 48px 24px; }
+.notice h1 { margin-bottom: 20px; }
+.notice button {
+  min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px;
+  background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-weight: 600; cursor: pointer;
+}

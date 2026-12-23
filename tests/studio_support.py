@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import io
 import json
 import time
@@ -21,6 +22,8 @@ from handwriting_generator.studio.accounts import Accounts, ScryptCost
 from handwriting_generator.studio.app import Config, Studio, create_app
 from handwriting_generator.studio.guards import Buckets
 from handwriting_generator.studio.work import WorkPool
+
+from . import pens
 
 HOME = "https://hand.test"
 PASSWORD = "correct horse battery"
@@ -69,17 +72,16 @@ def browser(studio, *, base=HOME, ip="203.0.113.7", **headers):
     )
 
 
-def photo_bytes(size=(320, 200), fmt="PNG"):
-    page = np.full(size[::-1], 255, np.uint8)
-    page[60:90, 30:-30] = 0
-    buf = io.BytesIO()
-    Image.fromarray(page).save(buf, fmt)
-    return buf.getvalue()
+PHOTO_SAYS = "hello brown fox"
+
+
+@functools.lru_cache(maxsize=None)
+def photo_bytes():
+    return pens.photo([PHOTO_SAYS], "print")
 
 
 def strokes(*texts):
-    line = [[20 + 9.0 * i, 200 - 40.0 * (i % 2), 8 * i, 0.5] for i in range(12)]
-    return {"words": [{"text": t, "baseline": 210, "x_height": 40, "pen": 3, "strokes": [line]} for t in texts]}
+    return {"words": [pens.entry(t, "print") for t in texts]}
 
 
 class Person:
@@ -153,7 +155,7 @@ CASES = {
     ("GET", "/api/hands/{hand}/prompts"): lambda i: {},
     ("GET", "/api/hands/{hand}/passage"): lambda i: {},
     ("POST", "/api/hands/{hand}/strokes"): lambda i: {"json": strokes("jumps")},
-    ("POST", "/api/hands/{hand}/learn"): lambda i: {"json": {"photo": i["photo"], "text": "hello"}},
+    ("POST", "/api/hands/{hand}/learn"): lambda i: {"json": {"photo": i["photo"], "text": PHOTO_SAYS}},
     ("POST", "/api/photos"): lambda i: {"content": photo_bytes(), "headers": {"Content-Type": "image/png"}},
     ("GET", "/api/photos/{photo}/preview.jpg"): lambda i: {},
     ("POST", "/api/photos/{photo}/text"): lambda i: {"json": {}},

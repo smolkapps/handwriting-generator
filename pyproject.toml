@@ -30,6 +30,8 @@ dependencies = [
     "starlette>=0.37",
     "uvicorn>=0.27",
     "segno>=1.6",
+    # Reads old letters on a Mac, so their text only needs correcting.
+    "pyobjc-framework-Vision>=10; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

@@ -57,12 +57,12 @@ export async function photoWriting({ hand, way, showResult }) {
     if (paper) {
       show(
         heading("Copy this onto paper"),
-        h("p", {}, "Any paper, a dark pen, and write the way you normally write. Keep the same lines."),
+        h("p", {}, "Any paper, a dark pen, and write the way you normally write. Start a new line wherever you like."),
         h("div", { class: "passage" }, lines.map((line) => h("p", {}, line))),
         h("h2", {}, "Then photograph the page"),
         h("p", {}, "Lay it flat in even light and fit the whole page in."),
         trouble,
-        h("div", { class: "actions" }, pick, phoneButton(hand.id, "Use your phone\u2019s camera")),
+        h("div", { class: "actions" }, pick, phoneButton(hand.id, "Use your phone\u2019s camera", way)),
         sheetOffer(),
       );
     } else {
@@ -70,7 +70,7 @@ export async function photoWriting({ hand, way, showResult }) {
         heading("Use a letter, a list or a notebook page"),
         h("p", {}, "Choose a photo or scan of something already handwritten. A page of ordinary sentences works best."),
         trouble,
-        h("div", { class: "actions" }, pick, phoneButton(hand.id, "Use your phone\u2019s camera")),
+        h("div", { class: "actions" }, pick, phoneButton(hand.id, "Use your phone\u2019s camera", way)),
       );
     }
   }
@@ -194,7 +194,7 @@ export async function photoWriting({ hand, way, showResult }) {
     const text = field("What the page says", area, {
       hint: paper
         ? "Change any word you wrote differently."
-        : "Check each line against the photo. Spell words the way they are written, and start a new line where the page does.",
+        : "Check each line against the photo, and spell words the way they are written. Leave out anything crossed out.",
     });
     const status = h("div", {});
     const learnNow = button("Learn from this page", {
@@ -238,7 +238,7 @@ export async function photoWriting({ hand, way, showResult }) {
   // -- 4. learn -----------------------------------------------------------------------------
 
   async function learn(body, status) {
-    replace(status, loading("Learning the letters. A full page can take a minute."));
+    replace(status, loading("Learning the letters. A full page takes a few seconds."));
     try {
       const result = await api.learnPhoto(hand.id, body);
       if (!body.sheet && result.added.length) device.remove(draftName);

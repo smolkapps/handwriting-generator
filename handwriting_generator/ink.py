@@ -179,6 +179,17 @@ def _drop_ruling(alpha: np.ndarray, darkness: np.ndarray, faint: float, solid: f
         paler = mask < 0.75 * solid
         kept = np.where(paler, np.maximum(above_line, np.minimum(crossing, out) * (out > 0.35)), np.minimum(crossing, out))
         out = np.where(ruled, kept, out).astype(np.float32)
+        # What's left lying entirely along a line is the line, not writing.
+        labels, count = ndi.label(out > 0.12, np.ones((3, 3)))
+        if count:
+            area = np.bincount(labels.ravel(), minlength=count + 1)
+            along = np.bincount(labels.ravel(), weights=ruled.ravel(), minlength=count + 1)
+            doomed = along > 0.75 * area
+            doomed[0] = False
+            for i, box in enumerate(ndi.find_objects(labels), start=1):
+                if doomed[i] and box[1 - axis].stop - box[1 - axis].start > 2.5 * depth:
+                    doomed[i] = False  # too tall to be a line
+            out[doomed[labels]] = 0.0
     return out
 
 

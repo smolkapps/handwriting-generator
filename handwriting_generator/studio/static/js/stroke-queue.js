@@ -27,6 +27,7 @@ class StrokeQueue extends EventTarget {
     this.store = `unsent:${handId}`;
     this.items = device.get(this.store, []);
     this.error = null;
+    this.source = null; // where the server keeps this session's words together
     this.attempt = 0;
     addEventListener("online", () => this.error?.temporary && this.retry());
   }
@@ -82,7 +83,8 @@ class StrokeQueue extends EventTarget {
     while (this.items.length && !this.error) {
       const batch = this.nextBatch(most);
       try {
-        const result = await api.learnStrokes(this.handId, batch);
+        const result = await api.learnStrokes(this.handId, batch, this.source);
+        this.source = result.added[0]?.source ?? this.source;
         for (const item of batch) {
           this.done(item, {
             hand: result.hand,

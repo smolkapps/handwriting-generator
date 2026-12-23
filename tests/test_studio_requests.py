@@ -16,7 +16,7 @@ from handwriting_generator.hand import Limits
 from handwriting_generator.studio import api, app as studio_app, jobs
 from handwriting_generator.studio.photos import KEEP_SECONDS
 
-from .studio_support import HOME, NOBODYS, WRITE, Person, browser, make_studio, photo_bytes, strokes
+from .studio_support import HOME, NOBODYS, PHOTO_SAYS, WRITE, Person, browser, make_studio, photo_bytes, strokes
 
 PNG = {"Content-Type": "image/png"}
 
@@ -193,11 +193,12 @@ def test_unknown_fields_are_ignored(ann):
 
 
 def test_forty_pages_is_the_most(ann):
-    text = "line\n" * (24 * jobs.MAX_PAGES)
+    per_page = 30  # lines of natural size on US Letter
+    text = "a\n" * (per_page * jobs.MAX_PAGES)
     assert ann.web.post("/api/render", json={"text": text[:-1]}).headers["x-page-count"] == "40"
     for path in ("/api/render", "/api/export"):
         answer = ann.web.post(path, json={"text": text + "more", "format": "png"})
-        assert error(answer) == (400, "invalid") and "41 pages" in answer.text
+        assert error(answer) == (409, "limit") and "40 pages" in answer.text
 
 
 # -- photos --------------------------------------------------------------------
@@ -228,7 +229,7 @@ def photos_in(person):
 
 def test_a_photo_is_deleted_once_it_has_been_learned_from(ann):
     assert len(photos_in(ann)) == 2  # the original and its preview
-    learned = ann.web.post(f"/api/hands/{ann.ids['hand']}/learn", json={"photo": ann.ids["photo"], "text": "hello"})
+    learned = ann.web.post(f"/api/hands/{ann.ids['hand']}/learn", json={"photo": ann.ids["photo"], "text": PHOTO_SAYS})
     assert learned.json()["added"]
     assert photos_in(ann) == []
 
@@ -273,10 +274,10 @@ def test_stored_files_are_private_to_the_service(ann):
 
 
 def test_storage_is_limited_and_reported(tmp_path):
-    ann = Person(make_studio(tmp_path, limits=Limits(total_bytes=3000)), "ann@example.com")
+    ann = Person(make_studio(tmp_path, limits=Limits(total_bytes=25_000)), "ann@example.com")
     limits = ann.web.get("/api/me").json()["limits"]
-    assert limits["storage_bytes"] == 3000 and 0 < limits["storage_used"] < 3000
-    answers = [ann.web.post("/api/hands/diary/strokes", json=strokes("brown")) for _ in range(12)]
+    assert limits["storage_bytes"] == 25_000 and 0 < limits["storage_used"] < 25_000
+    answers = [ann.web.post("/api/hands/diary/strokes", json=strokes("brown")) for _ in range(20)]
     assert error(answers[-1]) == (409, "limit")
 
 

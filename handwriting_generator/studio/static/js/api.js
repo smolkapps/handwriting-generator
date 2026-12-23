@@ -130,7 +130,7 @@ export const api = {
   deleteAccount: (password) => request("DELETE", "/api/account", { json: { password } }),
   devices: () => request("GET", "/api/account/devices"),
   removeDevice: (id) => request("DELETE", `/api/account/devices/${seg(id)}`),
-  link: (handId) => request("POST", "/api/link", { json: handId ? { hand: handId } : {} }),
+  link: (handId, to) => request("POST", "/api/link", { json: { hand: handId, to } }),
 
   hands: () => request("GET", "/api/hands").then((r) => r.hands),
   hand: (id, options) => request("GET", hand(id), options),
@@ -149,7 +149,9 @@ export const api = {
 
   prompts: (id, params) => request("GET", `${hand(id)}/prompts?${query(params)}`).then((r) => r.words),
   passage: (id) => request("GET", `${hand(id)}/passage`).then((r) => r.lines),
-  learnStrokes: (id, words) => request("POST", `${hand(id)}/strokes`, { json: { words }, timeout: 60000 }),
+  learnStrokes: (id, words, source) => request(
+    "POST", `${hand(id)}/strokes`, { json: source ? { words, source } : { words }, timeout: 60000 },
+  ),
   addPhoto: (file, options) => upload("/api/photos", file, options),
   readPhoto: (photo, area) => request(
     "POST", `/api/photos/${seg(photo)}/text`, { json: area, timeout: LONG },

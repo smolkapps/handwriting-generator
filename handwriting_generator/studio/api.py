@@ -34,6 +34,7 @@ TEXT_CHARS = 20_000
 MAX_WORDS, MAX_STROKES, MAX_POINTS = 20, 400, 6000
 FAR = 20_000  # no canvas is larger than this, in CSS pixels
 LEARN, RENDER, QUICK = 45, 30, 10  # seconds a worker may take
+READ = 75  # the first time ever, macOS spends half a minute preparing its text reader
 
 # burst, seconds to refill, counted per visitor
 SIGN_INS = (20, 600)
@@ -190,9 +191,11 @@ def make_link(call: Call) -> Dict[str, Any]:
     if config.local and not config.lan:
         raise Problem(409, "phone_link_off", "Other devices can't reach this studio. Restart it with --lan.")
     hand = _text(call.body, "hand", 64, default=None)
+    way = _choice(call.body, "to", ("screen", "paper", "existing"), "screen")
     if hand is not None:
         call.store.open(hand)
-    token = call.studio.accounts.new_token("link", LINK_SECONDS, call.account.id, hand)
+    where = f"#/hands/{quote(hand)}/add/{way}" if hand else ""
+    token = call.studio.accounts.new_token("link", LINK_SECONDS, call.account.id, where)
     url = f"{config.base_url()}/link/{token}"
     svg = io.BytesIO()  # with its namespace, so it also works as the source of an <img>
     segno.make(url, error="m").save(svg, kind="svg", scale=4, border=3, light="#fff", xmldecl=False, nl=False)
@@ -227,9 +230,8 @@ def use_link(call: Call) -> Response:
     used = call.studio.accounts.use_link(call.path["token"], _device(call), call.token)
     if used is None:
         raise Problem(410, "bad_link", "This link has expired or was already used. Make a new one in the studio.")
-    session, hand = used
-    where = f"/#/hands/{quote(hand)}/add/screen" if hand else "/"
-    return call.sign_in(RedirectResponse(where, 303, {"Cache-Control": "no-store"}), session)
+    session, where = used
+    return call.sign_in(RedirectResponse(f"/{where or ''}", 303, {"Cache-Control": "no-store"}), session)
 
 
 def link_refused(exc: HandwritingError) -> Response:
@@ -245,7 +247,8 @@ def _page(title: str, content: str, status: int) -> Response:
         f'<!doctype html><html lang="en"><meta charset="utf-8"><title>{title}</title>'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex">'
-        f"<h1>{title}</h1>{content}</html>",
+        '<link rel="stylesheet" href="/css/base.css">'
+        f'<main class="notice"><h1>{title}</h1>{content}</main></html>',
         status,
         # Under no-referrer, browsers send "Origin: null" with a form, and over plain
         # http on a home network that header is all there is to check.
@@ -350,7 +353,7 @@ def delete_source(call: Call) -> Dict[str, Any]:
 
 async def next_prompts(call: Call) -> Dict[str, Any]:
     count, longest = _query_int(call, "count", 8, 1, 50), _query_int(call, "max_letters", 12, 1, MAX_WORD_LETTERS)
-    skip = [w for w in _text(call.request.query_params, "skip", 4000, default="").split(",") if w]
+    skip = _text(call.request.query_params, "skip", 4000, default="").split()
     return {"words": await _quick(call, jobs.next_words, call.store, call.path["hand"], count, skip, longest)}
 
 
@@ -359,8 +362,9 @@ async def passage(call: Call) -> Dict[str, Any]:
 
 
 async def learn_strokes(call: Call) -> Dict[str, Any]:
+    source = _text(call.body, "source", 32, default=None)
     words = await run_in_threadpool(_stroke_words, call.body)
-    return await _heavy(call, LEARN, jobs.learn_strokes, call.store, call.path["hand"], words)
+    return await _heavy(call, LEARN, jobs.learn_strokes, call.store, call.path["hand"], words, source)
 
 
 async def add_photo(call: Call) -> Dict[str, Any]:
@@ -375,7 +379,7 @@ def photo_preview(call: Call) -> Response:
 
 async def photo_text(call: Call) -> Dict[str, Any]:
     crop, turn = _area(call.body)
-    return {"text": await _heavy(call, QUICK, jobs.photo_text, call.photos, call.path["photo"], crop, turn)}
+    return {"text": await _heavy(call, READ, jobs.photo_text, call.photos, call.path["photo"], crop, turn)}
 
 
 async def learn_photo(call: Call) -> Dict[str, Any]:
@@ -409,7 +413,8 @@ async def export(call: Call) -> Response:
     fmt = _choice(call.body, "format", ("pdf", "png"), None)
     if fmt is None:
         raise HandwritingError("Choose a format: pdf, png.")
-    data = await _heavy(call, RENDER, jobs.export, call.store, *_writing(call.body), fmt)
+    page = _whole(call.body.get("page_index", 0), "page_index", 0, jobs.MAX_PAGES - 1)
+    data = await _heavy(call, RENDER, jobs.export, call.store, *_writing(call.body), fmt, page)
     return _download(data, "application/pdf" if fmt == "pdf" else "image/png", f"handwriting.{fmt}")
 
 

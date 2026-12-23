@@ -34,6 +34,7 @@ MOST = 72  # samples of one letter worth weighing at a time
 BLEND = 0.55  # how far from a join its height may be eased into its neighbour
 
 _END, _GAP, _JOIN = 0, 1, 2
+_CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _ROUND, _TALL, _TAIL, _HIGH = set("acdegoqs"), set("bdfhklt"), set("gjpqyzf"), set("orvwb")
 
 
@@ -73,7 +74,7 @@ class Written:
     def follow(self, previous: "Written", space: float) -> float:
         """How far after ``previous``'s origin this word starts."""
         gap = body(*previous.edges)[1] + space - body(*self.edges)[0]
-        crowded = 0.3 * space - clearance(previous.edges[1], self.edges[0])
+        crowded = max(0.28, 0.35 * space) - clearance(previous.edges[1], self.edges[0])
         return max(gap, crowded)
 
 
@@ -115,14 +116,23 @@ class Scribe:
                     self._gaps[pair].append(join[0])
                     self._gaps[""].append(join[0])
         self._by_char = {c: np.array(v) for c, v in by_char.items()}
+        self._odd = np.zeros(n)
+        for ids in self._by_char.values():
+            self._odd[ids] = _oddness([self._shape(s) for s in ids])
+        tall = [self._shape(s)[1] for c in "bdhkl" + _CAPITALS for s in self._by_char.get(c, ()) if self._shape(s)]
+        self.tall = float(np.clip(np.median(tall), 1.3, 3.0)) if len(tall) >= 3 else 1.75
         self._met = dict(met)
         self._tired = np.zeros(n)
         self.pen = float(np.median([w.pen for w in self.words])) if self.words else 0.13
         self.lean = float(np.median([w.slant for w in self.words])) if self.words else 0.05
         spaces = [w.space for w in self.words if w.space > 0]
-        self.space = float(np.clip(np.median(spaces), 0.55, 2.2)) if len(spaces) >= 5 else 1.05
+        self.space = float(np.clip(np.median(spaces), 0.75, 2.2)) if len(spaces) >= 5 else 1.05
         self._cut: "OrderedDict[str, tuple]" = OrderedDict()
         self._lifted: "OrderedDict[tuple, tuple]" = OrderedDict()
+
+    def _shape(self, s: int) -> List[float]:
+        shapes = self.words[self._word[s]].shapes
+        return shapes[self._at[s]] if shapes else []
 
     def knows(self, ch: str) -> bool:
         return ch in self._by_char
@@ -146,7 +156,7 @@ class Scribe:
             if not self.knows(text[i]):
                 if text[i] not in missing:
                     missing.append(text[i])
-                pieces.append(Piece(font_letter(text[i]), 0, 1))
+                pieces.append(Piece(font_letter(text[i], round(self.tall, 1)), 0, 1))
                 i += 1
                 continue
             j = i
@@ -199,7 +209,7 @@ class Scribe:
 
     def _fit(self, ids: np.ndarray, before: str, after: str) -> np.ndarray:
         """How badly each sample suits this spot, before considering its neighbours."""
-        return (0.8 * (1.0 - self._score[ids]) + TIRED * self._tired[ids]
+        return (0.8 * (1.0 - self._score[ids]) + self._odd[ids] + TIRED * self._tired[ids]
                 + _strangeness(self._before[ids], before, leaving=True)
                 + _strangeness(self._after[ids], after, leaving=False)
                 + 2.5 * np.abs(np.log(np.maximum(self._pen[ids], 0.02) / max(self.pen, 0.02))))
@@ -320,6 +330,26 @@ class Scribe:
         return found
 
 
+def _oddness(shapes: List[List[float]]) -> np.ndarray:
+    """Extra cost for samples unlike the writer's other samples of that letter.
+
+    A badly split letter, or one with a stranger's stroke attached, sticks out
+    from the rest. Needs a few samples to know what's normal.
+    """
+    known = [k for k, s in enumerate(shapes) if s]
+    cost = np.zeros(len(shapes))
+    if len(known) < 3:
+        return cost
+    x = np.array([shapes[k] for k in known])
+    usual = np.median(x, 0)
+    spread = 1.4826 * np.median(np.abs(x - usual), 0)
+    slack = np.array([0.12, 0.14, 0.14, 0.12 * max(1.0, usual[3]), 0.07, 0.09, 0.05, 0.07])
+    off = np.abs(x - usual) / (spread + slack)
+    worst = np.sort(off, 1)[:, -3:].mean(1)
+    cost[known] = np.clip(0.9 * (worst - 1.4), 0.0, 4.0)
+    return cost
+
+
 def _slide(out_height, out_slope, in_height, in_slope):
     """How to make two strokes meet: ``(move the second along, height left over)``.
 
@@ -360,15 +390,23 @@ _FONT = "font"
 _FONT_X = 64.0
 
 
-@functools.lru_cache(maxsize=512)
-def font_letter(ch: str) -> Word:
-    """A stand-in from the built-in font, shaped like a stored word."""
+@functools.lru_cache(maxsize=1024)
+def font_letter(ch: str, tall: float = 1.75) -> Word:
+    """A stand-in from the built-in font, shaped like a stored word.
+
+    ``tall`` is how high this writer's tall letters reach, so a borrowed capital
+    stands as high as their own.
+    """
     ink = _font_ink(ch)
     cols = np.nonzero(ink.max(0) > 0.1)[0]
     lo, hi = (float(cols[0]), float(cols[-1] + 1)) if len(cols) else (0.0, 0.5 * _FONT_X)
+    base = _font()[1]
+    top = base - float(np.nonzero(ink.max(1) > 0.1)[0].min(initial=int(base)))
+    # Calling its x-height smaller is what makes the letter come out larger.
+    size = top / _FONT_X / tall if ch.isupper() or ch.isdigit() or ch in "bdfhkl" else 1.0
     return Word(
-        id=f"font-{ord(ch):x}", text=ch, ink="", w=ink.shape[1], h=ink.shape[0], baseline=_font()[1],
-        x_height=_FONT_X, slant=0.0, pen=pen_width(ink) / _FONT_X, cuts=[lo, hi], source=_FONT,
+        id=f"font-{ord(ch):x}-{tall}", text=ch, ink="", w=ink.shape[1], h=ink.shape[0], baseline=base,
+        x_height=_FONT_X * size, slant=0.0, pen=pen_width(ink) / (_FONT_X * size), cuts=[lo, hi], source=_FONT,
     )
 
 

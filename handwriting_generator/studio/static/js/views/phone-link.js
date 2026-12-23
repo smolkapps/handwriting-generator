@@ -9,16 +9,16 @@ import { button, loading, openDialog, problem } from "../ui.js";
 const POLL_MS = 4000;
 
 /** Nothing on touch devices, which are what this would lead to. */
-export function phoneButton(handId, label = "Use a phone or iPad instead") {
+export function phoneButton(handId, label = "Use a phone or iPad instead", to = "screen") {
   if (matchMedia("(pointer: coarse)").matches) return null;
-  return button(label, { kind: "quiet", onclick: () => openPhoneLink(handId) });
+  return button(label, { kind: "quiet", onclick: () => openPhoneLink(handId, to) });
 }
 
-function openPhoneLink(handId) {
+function openPhoneLink(handId, to) {
   const body = h("div", { class: "phone-link" });
   let poll;
   let expiry;
-  openDialog("Write on a phone or iPad", body, {
+  openDialog(to === "screen" ? "Write on a phone or iPad" : "Use your phone\u2019s camera", body, {
     onclose: () => { clearInterval(poll); clearTimeout(expiry); },
   });
   if (!session.me.features.phone_link && !inAccountsMode()) {
@@ -41,7 +41,7 @@ function openPhoneLink(handId) {
     clearTimeout(expiry);
     replace(body, loading("Making a code"));
     try {
-      const { url, qr_svg: picture, expires_in: seconds } = await api.link(handId);
+      const { url, qr_svg: picture, expires_in: seconds } = await api.link(handId, to);
       replace(body,
         h("p", {}, inAccountsMode()
           ? "Point its camera at this code."

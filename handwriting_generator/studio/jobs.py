@@ -15,11 +15,11 @@ import numpy as np
 from PIL import Image
 
 from .. import learn, photo, prompts, render, sheet, style
-from ..errors import HandwritingError
 from ..hand import Hand, HandStore, Word
+from ..render import MAX_PAGES
 from .photos import PhotoBox
 
-MAX_PAGES = 40
+__all__ = ["MAX_PAGES"]
 
 _recent: "OrderedDict[Tuple[Any, ...], Hand]" = OrderedDict()
 
@@ -111,9 +111,11 @@ def photo_text(photos: PhotoBox, photo_id: str, crop: Optional[List[float]], tur
     return photo.read_text(photos.original(photo_id), crop=crop, turn=turn)
 
 
-def learn_strokes(store: HandStore, hand_id: str, words: List[Dict[str, Any]]) -> Dict[str, Any]:
+def learn_strokes(
+    store: HandStore, hand_id: str, words: List[Dict[str, Any]], source: Optional[str],
+) -> Dict[str, Any]:
     hand = store.open(hand_id)
-    return _learned(store, hand, learn.learn_strokes(hand, words))
+    return _learned(store, hand, learn.learn_strokes(hand, words, source))
 
 
 def learn_photo(
@@ -168,25 +170,14 @@ def preview(
     store: HandStore, hand_id: Optional[str], text: str, options: Dict[str, Any], page: int,
 ) -> Tuple[bytes, int]:
     hand = None if hand_id is None else _open(store, hand_id)
-    png, pages = render.preview_png(hand, text, render.RenderOptions(**options), page)
-    _check_length(pages)
-    return png, pages
+    return render.preview_png(hand, text, render.RenderOptions(**options), page)
 
 
 def export(
-    store: HandStore, hand_id: Optional[str], text: str, options: Dict[str, Any], fmt: str,
+    store: HandStore, hand_id: Optional[str], text: str, options: Dict[str, Any], fmt: str, page: int,
 ) -> bytes:
     hand = None if hand_id is None else _open(store, hand_id)
-    chosen = render.RenderOptions(**options)
-    _check_length(render.preview_png(hand, text, chosen, 0)[1])
-    return render.export_file(hand, text, chosen, fmt)
-
-
-def _check_length(pages: int) -> None:
-    if pages > MAX_PAGES:
-        raise HandwritingError(
-            f"That fills {pages} pages, and the most is {MAX_PAGES}. Use less text or smaller writing."
-        )
+    return render.export_file(hand, text, render.RenderOptions(**options), fmt, page)
 
 
 def _learned(store: HandStore, hand: Hand, report: learn.LearnReport) -> Dict[str, Any]:

@@ -79,8 +79,9 @@ class Word:
     ``joins`` describes each interior cut as ``[height, slope, thickness]`` of
     the stroke crossing it, or ``[gap]`` when the pen was lifted there. ``pen`` is
     the stroke width, ``lift`` how far the word sits above its line, and
-    ``space`` the gap to the next word. All are in x-heights, so they compare
-    across pages and pens.
+    ``space`` the gap to the next word. ``shapes`` sums up each letter's form so
+    odd ones stand out (see ``split.shape``). All are in x-heights, so they
+    compare across pages and pens.
     """
 
     id: str
@@ -95,6 +96,7 @@ class Word:
     cuts: List[float] = field(default_factory=list)
     joins: List[List[float]] = field(default_factory=list)
     scores: List[float] = field(default_factory=list)
+    shapes: List[List[float]] = field(default_factory=list)
     score: float = 1.0
     status: str = "ok"
     reason: str = ""
@@ -122,6 +124,9 @@ class Word:
         if len(joins) != len(text) - 1:
             joins = []
         scores = _floats(raw.get("scores"))
+        shapes = [_floats(v)[:8] for v in raw.get("shapes") or [] if isinstance(v, list)]
+        if len(shapes) != len(text) or any(len(v) != 8 for v in shapes):
+            shapes = []
         status = raw.get("status")
         x_height = _number(raw.get("x_height"), 0.0)
         if not 2.0 <= x_height <= MAX_INK_SIDE:
@@ -139,6 +144,7 @@ class Word:
             cuts=cuts,
             joins=joins,
             scores=scores if len(scores) == len(text) else [],
+            shapes=shapes,
             score=_number(raw.get("score"), 1.0),
             status=status if status in STATUSES else "review",
             reason=str(raw.get("reason") or "")[:200],
@@ -163,10 +169,12 @@ class NewWord:
     joins: List[List[float]]
     scores: List[float]
     score: float
+    shapes: List[List[float]] = field(default_factory=list)
     status: str = "ok"
     reason: str = ""
     line: int = 0
     lift: float = 0.0
+    space: float = 0.0
     space: float = 0.0
 
 
@@ -380,11 +388,18 @@ class Hand:
                 style=meta["style"] if style is None else style,
             ))
 
-    def add_words(self, kind: str, new: Sequence[NewWord], label: str = "") -> List[Word]:
-        """Store freshly captured words as one source, so they can be undone together."""
+    def add_words(
+        self, kind: str, new: Sequence[NewWord], label: str = "", source: Optional[str] = None,
+    ) -> List[Word]:
+        """Store freshly captured words as one source, so they can be undone together.
+
+        ``source`` adds to an earlier one, so a session of writing on screen,
+        saved word by word, still counts as one thing.
+        """
         if not new:
             return []
-        source = secrets.token_hex(4)
+        if self.sources.get(source or "", {}).get("kind") != kind:
+            source = secrets.token_hex(4)
         encoded = [(secrets.token_hex(6), n, _encode_ink(n.ink)) for n in new]
         self._check_room(len(new), sum(len(png) for _, _, png in encoded))
         (self.path / "ink").mkdir(exist_ok=True)
@@ -400,14 +415,15 @@ class Hand:
                     cuts=[round(float(c), 2) for c in n.cuts],
                     joins=[[round(float(v), 3) for v in j] for j in n.joins],
                     scores=[round(float(s), 3) for s in n.scores],
+                    shapes=[[round(float(v), 2) for v in s] for s in n.shapes],
                     score=round(float(n.score), 3), status=n.status, reason=n.reason,
                     source=source, line=int(n.line), lift=round(float(n.lift), 3),
                     space=round(float(n.space), 3),
                 ))
             with self._edit() as meta:
-                meta["sources"][source] = {
-                    "kind": kind, "label": label[:MAX_NAME], "added": _now(), "words": len(added),
-                }
+                known = meta["sources"].setdefault(
+                    source, {"kind": kind, "label": label[:MAX_NAME], "added": _now(), "words": 0})
+                known["words"] = int(_number(known.get("words"), 0)) + len(added)
                 meta["words"].extend(asdict(w) for w in added)
         except BaseException:
             for wid, _, _ in encoded:

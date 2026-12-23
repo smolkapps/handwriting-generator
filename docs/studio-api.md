@@ -46,7 +46,7 @@ HandStore(root, limits).all() / .open(id) / .create(name, writer=, side=, style=
 Hand.summary() / .words_with(letter, status) / .word(id) / .ink(word) / .update_info(...)
     .remove_word(id) / .remove_source(id) / .export()
 
-learn.learn_strokes(hand, words) -> LearnReport          # words as in POST .../strokes below
+learn.learn_strokes(hand, words, source=None) -> LearnReport   # words as in POST .../strokes below
 learn.learn_photo(hand, image, text, crop=None, turn=0) -> LearnReport
 learn.learn_sheet(hand, image) -> LearnReport
 learn.edit_word(hand, word_id, cuts=None, text=None) -> Word   # saves as confirmed
@@ -63,7 +63,7 @@ sheet.sheet_pdf(style) -> bytes                          # printable ruled word 
 style.traits(hand) -> dict                               # measured, see GET /api/hands/{id}
 render.RenderOptions(...)                                # fields as in POST /api/render
 render.preview_png(hand_or_none, text, options, page) -> (png_bytes, page_count)
-render.export_file(hand_or_none, text, options, fmt) -> bytes
+render.export_file(hand_or_none, text, options, fmt, page) -> bytes
 render.specimen_png(hand, text, height, ink) -> bytes    # one transparent line
 render.letter_png(hand, word_id, index) -> bytes         # one letter lifted out of a word
 ```
@@ -141,10 +141,10 @@ Passwords are 10 to 200 characters.
 
 ## Another device
 
-`POST /api/link` with `{"hand": "my-cursive"}` (hand optional) returns
+`POST /api/link` with `{"hand": "my-cursive", "to": "screen"}` (both optional) returns
 `{"url": "http://192.168.1.20:8765/link/…", "qr_svg": "<svg …>", "expires_in": 600}`. Opening the link once signs that
-device in to the same account and redirects to `/#/hands/my-cursive/add/screen`, or to `/` without a hand. Works in both
-modes. Without `--lan` it returns `409 phone_link_off`.
+device in to the same account and opens `/#/hands/my-cursive/add/screen` (or the `paper` or `existing` tab, if `to` says
+so), or `/` without a hand. Works in both modes. Without `--lan` it returns `409 phone_link_off`.
 
 `GET /link/{token}` only shows a page, because chat apps fetch links to preview them. The page posts itself to the same
 address, and that `POST` uses up the token. It is a plain form, so it is the one change that doesn't need `X-Studio`; it
@@ -220,7 +220,7 @@ someone confirms it).
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /api/hands/{id}/prompts?count=8&max_letters=9&skip=word,word` | | `{"words": ["quick", …]}`, chosen to fill the biggest gaps. `max_letters` keeps words short enough for a phone screen |
+| `GET /api/hands/{id}/prompts?count=8&max_letters=9&skip=quick+brown` | | `{"words": ["quick", …]}`, chosen to fill the biggest gaps. `skip` lists words to leave out, separated by spaces. `max_letters` keeps words short enough for a phone screen |
 | `GET /api/hands/{id}/passage` | | `{"lines": ["…"]}`, a short text to copy onto any paper |
 | `POST /api/hands/{id}/strokes` | see below | `LearnResult` |
 | `POST /api/photos` | raw image or PDF | `{"id", "width", "height"}`, the size of its preview. Kept for one hour, or until it has been learned from. An 11th photo replaces the oldest |
@@ -238,7 +238,10 @@ Strokes from the writing canvas, in CSS pixels, one entry per prompted word:
 }]}
 ```
 
-Each point is `[x, y, milliseconds, pressure]`. `pressure` is 0.5 for a mouse or finger.
+`source` (optional, beside `words`) is the `source` of words saved earlier in the same session. It keeps them together, so one
+`DELETE …/sources/{source}` undoes the session.
+
+Each point is `[x, y, milliseconds, pressure]`, and a stroke can be a single point, such as the dot on an i. `pressure` is 0.5 for a mouse or finger.
 
 `crop` is `[left, top, right, bottom]` as fractions of the upright photo after `turn`. `turn` is 0, 90, 180 or 270
 degrees clockwise.
@@ -257,7 +260,8 @@ When nothing could be added, the photo is kept so the text can be corrected and 
 ## Writing
 
 `POST /api/render` returns one page as PNG with `X-Page-Count`. `POST /api/export` takes the same body plus
-`"format": "pdf" | "png"` and returns a download. PNG exports are the whole text on one tall page when `page` is `auto`.
+`"format": "pdf" | "png"` and returns a download. A PNG is the page at `page_index`, or the whole text on
+one tall page when `page` is `auto`.
 
 ```json
 {

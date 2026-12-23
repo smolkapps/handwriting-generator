@@ -47,7 +47,7 @@ CREATE INDEX sessions_by_account ON sessions(account);
 CREATE TABLE tokens (
   token BLOB PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('invite', 'reset', 'link')),
   account TEXT REFERENCES accounts(id) ON DELETE CASCADE,
-  hand TEXT, expires INTEGER NOT NULL
+  opens TEXT, expires INTEGER NOT NULL
 );
 CREATE TABLE deleted (account TEXT PRIMARY KEY, at INTEGER NOT NULL);
 CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -269,14 +269,14 @@ class Accounts:
 
     # -- one-time tokens -------------------------------------------------------
 
-    def new_token(self, kind: str, seconds: int, account_id: Optional[str] = None, hand: Optional[str] = None) -> str:
+    def new_token(self, kind: str, seconds: int, account_id: Optional[str] = None, opens: Optional[str] = None) -> str:
         token = secrets.token_urlsafe(32)
         with self._db() as db:
             if kind == "reset":  # only the newest reset link works
                 db.execute("DELETE FROM tokens WHERE kind = 'reset' AND account = ?", (account_id,))
             db.execute(
-                "INSERT INTO tokens (token, kind, account, hand, expires) VALUES (?, ?, ?, ?, ?)",
-                (_digest(token), kind, account_id, hand, self._now() + seconds),
+                "INSERT INTO tokens (token, kind, account, opens, expires) VALUES (?, ?, ?, ?, ?)",
+                (_digest(token), kind, account_id, opens, self._now() + seconds),
             )
         return token
 
@@ -285,12 +285,12 @@ class Accounts:
             return self._token_row(db, kind, token) is not None
 
     def use_link(self, token: str, label: str, replacing: Optional[str]) -> Optional[Tuple[str, Optional[str]]]:
-        """Spend a device link. Returns the new session token and the hand to open, or None."""
+        """Spend a device link. Returns the new session token and the screen to open, or None."""
         with self._db() as db:
             row = self._spend(db, "link", token)
             if row is None:
                 return None
-            return self._start_session(db, row["account"], label, replacing), row["hand"]
+            return self._start_session(db, row["account"], label, replacing), row["opens"]
 
     # -- housekeeping ----------------------------------------------------------
 

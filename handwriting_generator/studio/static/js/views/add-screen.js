@@ -14,6 +14,7 @@ const REOFFER_AFTER = 3; // words to write before a skipped one comes back
 export async function screenWriting({ hand: opened, showResult }) {
   let hand = opened;
   const queue = strokeQueue(hand.id);
+  queue.source = null; // words from now on count as one session
   const written = []; // { item, status, words, reason }
   const total = { added: [], skipped: [] };
   const again = []; // { text, reason, after }
@@ -59,7 +60,7 @@ export async function screenWriting({ hand: opened, showResult }) {
     const skipWords = [...passed, ...upcoming.map((p) => p.text), ...again.map((p) => p.text)];
     if (current) skipWords.push(current.text);
     const words = await api.prompts(hand.id, {
-      count: 8, max_letters: canvas.maxLetters, skip: skipWords.slice(-200).join(","),
+      count: 8, max_letters: canvas.maxLetters, skip: skipWords.slice(-200).join(" "),
     });
     const fresh = words.filter((text) => !skipWords.includes(text));
     noMore = fresh.length === 0;
