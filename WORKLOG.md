@@ -16,7 +16,7 @@
     wasn't recognised, and more. All fixed.
   - Five simulated first-time users: what stopped or misled them on the pages was fixed. Of their 11 findings about the
     engine and server, 10 are fixed; words missed on pages with tangled lines are fewer but still there.
-- **Checks on the final version:** 556 tests on macOS (one is for Linux only) and 557 on Ubuntu 24.04. 197 browser
+- **Checks on the final version:** 560 tests on macOS (one more is for Linux only) and 561 on Ubuntu 24.04. 197 browser
   journeys in Chromium and WebKit, from laptop to phone, 3 skipped. `handwrite serve` under systemd with two people, one
   flooding it: the other's page still drew in half a second, and memory peaked at 1.2 GB. Accuracy is in NOTES.md.
 - **Not checked:** real phones, tablets, pencils, cameras and printers; Windows; a public server behind HTTPS.
