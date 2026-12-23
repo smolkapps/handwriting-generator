@@ -196,7 +196,7 @@ def _spread_words(lines: Sequence[Tuple[View, Reading]], words: List[str]) -> Li
     blank = np.zeros((ROWS, gap), np.float32)
     page = np.concatenate([part for v, _ in lines for part in (v.image, blank)], 1)
     reading = Reading.joined([r for _, r in lines], gap)
-    found, _ = align(reading, page, words, band=0.16 if len(lines) > 3 else None)
+    found, _ = align(reading, page, words)
     edges = np.cumsum([v.image.shape[1] + gap for v, _ in lines])
     return [None if f is None else int(np.searchsorted(edges, 0.5 * (f.cuts[0] + f.cuts[-1]), "right"))
             for f in found]

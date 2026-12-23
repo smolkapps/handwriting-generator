@@ -75,13 +75,10 @@ class Match:
     cost: float
 
 
-def align(
-    reading: Reading, view: np.ndarray, words: Sequence[str], band: Optional[float] = None,
-) -> Tuple[List[Optional[Match]], float]:
+def align(reading: Reading, view: np.ndarray, words: Sequence[str]) -> Tuple[List[Optional[Match]], float]:
     """Find each of ``words`` in the line, in order. Missing words give ``None``.
 
-    ``band`` (a share of the whole length) limits how far a word may stray from
-    where an even pace would put it, which keeps whole pages quick.
+    The words may be only some of what's written, and only some of them may be there.
     """
     model = reading.model
     xs, ink = _split_points(reading, view)
@@ -96,9 +93,6 @@ def align(
     gap_a, gap_b, gap_cost, gap_starts = _gaps(xs, mass)
 
     n = len(xs)
-    total_letters = sum(len(w) + 0.6 for w in words)
-    done = 0.0
-    window = (0, n)
     # best[j]: cheapest way to have placed every word so far with ink up to xs[j] used.
     best = SKIP_INK * mass
     # How each best way got there, to be followed back from the end.
@@ -124,14 +118,9 @@ def align(
         entry_from = np.where(better, origin, entry_from)
         before.append(entry_from)
         cur, steps = entry, []
-        if band is not None:
-            pace = mass[-1] * done / total_letters
-            reach = band * mass[-1] + 25.0
-            window = (int(np.searchsorted(mass, pace - reach)), int(np.searchsorted(mass, pace + reach, "right")))
-            done += len(word) + 0.6
         for i, ch in enumerate(word):
             cost = letter_cost[ch] + (split_mid if i + 1 < len(word) else split_end)
-            cur, back = _step(cur, a, b, cost, starts, n, window)
+            cur, back = _step(cur, a, b, cost, starts, n)
             steps.append(back)
         skipped = entry + SKIP_LETTER * len(word) + 1.0
         absent.append(skipped < cur)
@@ -367,23 +356,19 @@ def _letter_costs(model: LetterModel, looks: np.ndarray, chars):
     return out
 
 
-def _step(best, a, b, cost, starts, n: int, window: Optional[Tuple[int, int]] = None):
+def _step(best, a, b, cost, starts, n: int):
     """One dynamic-programming step: cheapest arrival at every split point."""
-    lo, hi = window or (0, n)
     out, back = np.full(n, _BIG), np.zeros(n, np.int32)
-    s0, s1 = int(starts[lo]), int(starts[hi])
-    if s1 <= s0:
+    if not len(a):
         return out, back
-    value = best[a[s0:s1]] + cost[s0:s1]
-    here = np.arange(lo, hi)
-    has = here[starts[lo + 1: hi + 1] > starts[lo:hi]]
-    first = starts[has] - s0
-    low = np.minimum.reduceat(value, first)
-    group = np.repeat(low, np.diff(np.r_[first, s1 - s0]))
-    hit = np.nonzero(value == group)[0]
-    where, at = np.unique(b[s0:s1][hit], return_index=True)
+    value = best[a] + cost
+    size = np.diff(starts)
+    has = np.nonzero(size)[0]
+    low = np.minimum.reduceat(value, starts[has])
+    hit = np.nonzero(value == np.repeat(low, size[has]))[0]
+    where, at = np.unique(b[hit], return_index=True)
     out[has] = np.minimum(low, _BIG)
-    back[where] = a[s0:s1][hit[at]]
+    back[where] = a[hit[at]]
     return out, back
 
 
