@@ -14,10 +14,12 @@ so a small preview and a 300 dpi print have exactly the same layout.
 
 from __future__ import annotations
 
+import copy
 import functools
+import threading
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -127,8 +129,7 @@ class Scribe:
         self.lean = float(np.median([w.slant for w in self.words])) if self.words else 0.05
         spaces = [w.space for w in self.words if w.space > 0]
         self.space = float(np.clip(np.median(spaces), 0.75, 2.2)) if len(spaces) >= 5 else 1.05
-        self._cut: "OrderedDict[str, tuple]" = OrderedDict()
-        self._lifted: "OrderedDict[tuple, tuple]" = OrderedDict()
+        self._cut, self._lifted = _Recent(160), _Recent(1200)
 
     def _shape(self, s: int) -> List[float]:
         shapes = self.words[self._word[s]].shapes
@@ -275,19 +276,16 @@ class Scribe:
 
     def letters(self, word: Word) -> Tuple[np.ndarray, np.ndarray, list]:
         """``(ink, owner of each pixel, outline of each letter)`` for a written word."""
-        if word.id in self._cut:
-            self._cut.move_to_end(word.id)
-            return self._cut[word.id]
+        return self._cut.get(word.id, lambda: self._cut_up(word))
+
+    def _cut_up(self, word: Word) -> Tuple[np.ndarray, np.ndarray, list]:
         if word.source == _FONT:
             ink = _font_ink(word.text)
         else:
             ink = self.hand.ink(word).astype(np.float32) / 255.0
         owner = owners(ink, word.text, word.cuts, word.baseline, word.x_height, word.slant)
         outlines = [profile(owner == i, word.baseline, word.x_height, word.slant) for i in range(len(word.text))]
-        self._cut[word.id] = (ink, owner, outlines)
-        while len(self._cut) > 160:
-            self._cut.popitem(last=False)
-        return self._cut[word.id]
+        return ink, owner, outlines
 
     def outline(self, piece: Piece) -> Tuple[np.ndarray, np.ndarray]:
         """Left and right edges of a piece, measured from its first split."""
@@ -304,21 +302,34 @@ class Scribe:
 
     def lifted(self, piece: Piece) -> Tuple[np.ndarray, int, int]:
         """:meth:`lift` cropped to its ink, with the crop's left and top. Cached."""
-        key = (piece.word.id, piece.start, piece.stop)
-        if key in self._lifted:
-            self._lifted.move_to_end(key)
-            return self._lifted[key]
-        ink = self.lift(piece)
-        rows, cols = np.nonzero(ink.max(1) > 0.02)[0], np.nonzero(ink.max(0) > 0.02)[0]
-        if len(rows):
-            x0, y0 = max(0, int(cols[0]) - 1), max(0, int(rows[0]) - 1)
-            found = (np.ascontiguousarray(ink[y0: rows[-1] + 2, x0: cols[-1] + 2], np.float32), x0, y0)
-        else:
-            found = (np.zeros((0, 0), np.float32), 0, 0)
-        self._lifted[key] = found
-        while len(self._lifted) > 1200:
-            self._lifted.popitem(last=False)
-        return found
+        return self._lifted.get((piece.word.id, piece.start, piece.stop), lambda: _crop(self.lift(piece)))
+
+
+class _Recent:
+    """The last ``size`` things made, by key. Threads may share one."""
+
+    def __init__(self, size: int) -> None:
+        self._size, self._kept, self._lock = size, OrderedDict(), threading.Lock()
+
+    def get(self, key: Any, make: Callable[[], Any]) -> Any:
+        with self._lock:
+            if key in self._kept:
+                self._kept.move_to_end(key)
+                return self._kept[key]
+        made = make()
+        with self._lock:
+            self._kept[key] = made
+            while len(self._kept) > self._size:
+                self._kept.popitem(last=False)
+        return made
+
+
+def _crop(ink: np.ndarray) -> Tuple[np.ndarray, int, int]:
+    rows, cols = np.nonzero(ink.max(1) > 0.02)[0], np.nonzero(ink.max(0) > 0.02)[0]
+    if not len(rows):
+        return np.zeros((0, 0), np.float32), 0, 0
+    x0, y0 = max(0, int(cols[0]) - 1), max(0, int(rows[0]) - 1)
+    return np.ascontiguousarray(ink[y0: rows[-1] + 2, x0: cols[-1] + 2], np.float32), x0, y0
 
 
 def _oddness(shapes: List[List[float]]) -> np.ndarray:
@@ -445,12 +456,14 @@ def _cached(path: str, created: str, revision: int) -> Scribe:
 
 
 def scribe_for(hand: Optional[Hand]) -> Scribe:
-    """A scribe for this hand, reused while the hand hasn't changed."""
+    """A scribe for this hand. Its index is reused while the hand hasn't changed,
+    but which letters were just used is its own, so no page depends on another.
+    """
     if hand is None:
         return Scribe(None)
-    scribe = _cached(str(hand.path), hand.created, hand.revision)
-    scribe._tired[:] = 0.0
+    scribe = copy.copy(_cached(str(hand.path), hand.created, hand.revision))
+    scribe._tired = np.zeros_like(scribe._tired)
     return scribe
 
 
-__all__ = ["BLEND", "Piece", "Scribe", "Sequence", "Written", "font_letter", "scribe_for"]
+__all__ = ["BLEND", "Piece", "Scribe", "Written", "font_letter", "scribe_for"]
