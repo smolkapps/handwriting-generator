@@ -129,7 +129,6 @@ h1:focus, h2:focus { outline: none; }
   border-color: transparent; background: none; min-width: 44px; padding-inline: 0; font-weight: 400;
   text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
 }
-.actions > .btn.quiet:not(:first-child) { margin-inline-start: 8px; }
 .btn.square { padding: 0; width: 44px; }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn[aria-disabled="true"] { opacity: 0.65; cursor: progress; }
@@ -140,7 +139,7 @@ h1:focus, h2:focus { outline: none; }
   #header nav a:hover, .back:hover { color: var(--text); }
 }
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .aside-action { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line); }
 .aside-action p { margin-bottom: 10px; }
 

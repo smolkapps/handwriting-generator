@@ -68,9 +68,9 @@
 .guide { position: absolute; left: 14px; right: 14px; height: 0; border-top: 1px solid var(--control); }
 .guide.x-line { border-top-style: dashed; opacity: 0.55; }
 .touch-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
-.ink-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 12px; }
-.ink-strip li { display: flex; align-items: baseline; }
-.written { display: flex; align-items: baseline; justify-content: center; min-width: 44px; min-height: 60px; padding: 8px 8px 20px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+/* Words end at their baseline (see inkInLine), so lining up the bottoms lines up the writing. */
+.ink-strip { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; margin-top: 12px; }
+.written { display: flex; align-items: flex-end; justify-content: center; min-width: 44px; min-height: 60px; padding: 8px 8px 20px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
 .written.saving { opacity: 0.5; }
 .written.skipped { text-decoration: none; outline: 1px dashed var(--danger); outline-offset: -4px; }
 .written-large canvas { max-width: 100%; }
@@ -168,13 +168,11 @@
 
 .page-stage { width: 100%; aspect-ratio: var(--shape, 8.5 / 11); background: #fff; border: 1px solid var(--line); }
 .page-stage img { width: 100%; height: 100%; object-fit: contain; }
-.page-stage.slow img { opacity: 0.45; }
 .preview { display: grid; gap: 12px; }
 .preview-message:empty { display: none; }
-.preview-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.preview-foot { display: flex; align-items: center; gap: 4px 20px; flex-wrap: wrap; min-height: 44px; }
 .page-turner { display: flex; align-items: center; gap: 12px; }
 .gaps { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-.characters { font-weight: 600; word-spacing: 0.3em; }
 
 .settings > summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; border-top: 1px solid var(--line); }
 .settings-body { display: grid; gap: 22px; padding-top: 8px; }
@@ -218,4 +216,13 @@ summary::after { content: ""; width: 8px; height: 8px; margin: -4px 0 0 10px; bo
   .tabs a:first-child { margin-left: -8px; }
   .writing-controls .btn { min-width: 0; }
   .writing-controls > .btn { min-width: 88px; }
+}
+
+/* A phone held sideways: the word, the buttons and the canvas share one screen. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .writing-area { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 20px; }
+  .prompt { min-height: 0; }
+  .prompt-word { font-size: 28px; }
+  .writing-controls { margin: 8px 0; }
+  .ink-canvas { grid-column: 1 / -1; height: calc(100dvh - 96px); }
 }

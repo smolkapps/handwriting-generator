@@ -2,7 +2,7 @@
 
 import { api } from "../api.js";
 import { h, replace, setStyle } from "../dom.js";
-import { facts, isUsable, notLearned, specimen } from "../handwriting.js";
+import { charName, facts, isUsable, notLearned, specimen } from "../handwriting.js";
 import { PagePreview } from "../page-preview.js";
 import { link } from "../router.js";
 import { canShare, offerShare, saveFile } from "../save-file.js";
@@ -57,16 +57,20 @@ export async function writeView(_, { hand: asked } = {}) {
     oninput: () => { change({ text: area.value }, false); showNotice(); },
   });
 
+  let noticed = "";
   function showNotice() {
     const size = [...area.value].length;
-    const gaps = hand ? notLearned(hand, area.value) : [];
+    const gaps = hand ? [...new Set(notLearned(hand, area.value).map(charName))] : [];
+    const now = `${hand?.id} ${gaps.join("")} ${size > most && size}`;
+    if (now === noticed) return; // screen readers would read it out again
+    noticed = now;
     replace(notice,
+      !usable.length && h("p", {}, "This is a built-in style. ", h("a", { href: link("new") }, "Add your own handwriting")),
       size > most && h("p", { class: "field-error" },
         `This is ${size.toLocaleString()} characters. The most that fits is ${most.toLocaleString()}.`),
       gaps.length > 0 && h("p", { class: "gaps" },
-        h("span", {}, `Missing from ${hand.name}: `,
-          h("span", { class: "characters" }, gaps.slice(0, 12).join(" ")),
-          gaps.length > 12 && ` and ${gaps.length - 12} more`),
+        h("span", {}, `Missing from ${hand.name}: ${gaps.slice(0, 12).join(", ")}${
+          gaps.length > 12 ? ` and ${gaps.length - 12} more` : ""}.`),
         h("a", { href: link("hands", hand.id, "add") }, "Add writing")));
   }
 
@@ -164,7 +168,7 @@ export async function writeView(_, { hand: asked } = {}) {
     const btn = button(label, {
       kind,
       onclick: () => {
-        if (!state.text.trim()) { area.focus(); replace(notice, h("p", {}, "Type something first.")); return undefined; }
+        if (!state.text.trim()) { area.focus(); noticed = ""; replace(notice, h("p", {}, "Type something first.")); return undefined; }
         return whileBusy(btn, "Making it", async () => {
           try {
             await deliver(await makeFile(format));

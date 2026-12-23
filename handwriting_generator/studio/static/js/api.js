@@ -156,6 +156,8 @@ export const api = {
   ).then((r) => r.text),
   learnPhoto: (id, body) => request("POST", `${hand(id)}/learn`, { json: body, timeout: LONG }),
 
+  sheet: (style) => request("GET", urls.sheet(style)),
+
   render: (body, signal) => request("POST", "/api/render", { json: body, signal, timeout: 60000 }),
   export: (body) => request("POST", "/api/export", { json: body, timeout: LONG }),
 };

@@ -12,6 +12,12 @@ const CHARSET = new Set(`${LOWER}${UPPER}${DIGITS}.,!?'"-:;()&@#/$%`);
 /** Everyday typing that is written the same way by hand. */
 const SAME_BY_HAND = { "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-" };
 
+/** Marks too small to make out on their own, or that screen readers skip. */
+const NAMES = {
+  ".": "period", ",": "comma", "'": "apostrophe", '"': "quotation mark", "-": "hyphen", ":": "colon", ";": "semicolon",
+};
+export const charName = (c) => NAMES[SAME_BY_HAND[c] || c] || c;
+
 const SPECIMENS = [
   "the quick brown fox", "written by hand", "one fine morning", "a long letter", "hello again", "on and on",
 ];

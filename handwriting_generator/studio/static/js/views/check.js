@@ -2,13 +2,14 @@
 
 import { api, urls } from "../api.js";
 import { clamp, h, replace } from "../dom.js";
-import { count, isUsable } from "../handwriting.js";
+import { charName, count, isUsable } from "../handwriting.js";
 import { link } from "../router.js";
 import { SplitEditor } from "../split-editor.js";
 import { announce, button, field, linkButton, pageHead, toast, whileBusy } from "../ui.js";
 
 const PAGE = 200;
 const UNDO_MS = 8000;
+const DOUBLE_TAP_MS = 300;
 
 /** All of them at once: confirming a word takes it off the server's list, which would shift later pages. */
 async function everyWord(id, filter) {
@@ -27,6 +28,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   const words = await everyWord(id, filter);
   let position = Math.max(0, words.findIndex((w) => w.id === startAt));
   let editor = null;
+  let shownAt = 0;
   const deleting = new Map(); // word id -> timer, so a delete can be taken back
 
   const back = { label: hand.name, href: link("hands", id) };
@@ -50,7 +52,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     reason, stage, text,
     h("div", { class: "actions sticky-actions" }, good, remove));
   const el = h("div", { class: "page" },
-    pageHead(letter ? `Words with ${letter}` : "Check words", { back }), working);
+    pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }), working);
 
   function show(index) {
     position = index;
@@ -59,7 +61,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
       return;
     }
     const word = words[position];
-    if (!working.isConnected) replace(el, pageHead(letter ? `Words with ${letter}` : "Check words", { back }), working);
+    if (!working.isConnected) replace(el, pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }), working);
     open(word);
     progress.textContent = `${position + 1} of ${words.length}`;
     previous.disabled = position === 0;
@@ -68,6 +70,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   }
 
   function open(word) {
+    shownAt = Date.now();
     reason.textContent = word.status === "review" ? word.reason || "Check where the letters split." : "";
     input.value = word.text;
     text.showError("");
@@ -111,6 +114,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   // -- deciding ------------------------------------------------------------------------------
 
   async function confirm() {
+    if (Date.now() - shownAt < DOUBLE_TAP_MS) return; // the second half of a double tap isn't about this word
     const word = words[position];
     const now = typed();
     if (!now) {
@@ -178,7 +182,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     const lead = !words.length
       ? "There is nothing to check."
       : left ? `${count(left, "word")} skipped. They won\u2019t be used until they are checked.` : "Every word has been looked at.";
-    replace(el, pageHead(letter ? `Words with ${letter}` : "Check words", { back }),
+    replace(el, pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }),
       h("p", { class: "lead" }, lead),
       h("div", { class: "actions" },
         left ? button("Go back to them", { kind: "primary", onclick: () => show(words.findIndex((w) => w.status === "review")) })

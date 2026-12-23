@@ -12,7 +12,6 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
   const review = added.filter((w) => w.status === "review").length;
   const sources = [...new Set(added.map((w) => w.source))];
   const back = { label: hand.name, href: link("hands", hand.id) };
-  const more = button(what === "page" ? "Add another page" : "Write more words", { onclick: onMore });
 
   if (!added.length) {
     return h("div", {},
@@ -27,6 +26,10 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
   const next = hand.needs_review
     ? linkButton(`Check ${count(hand.needs_review, "word")}`, link("hands", hand.id, "check"), { kind: "primary" })
     : isUsable(hand) && linkButton("Write something", `${link("write")}?hand=${encodeURIComponent(hand.id)}`, { kind: "primary" });
+
+  const more = button(what === "page" ? "Add another page" : "Write more words", {
+    kind: next ? "plain" : "primary", onclick: onMore,
+  });
 
   const undo = button(what === "page" ? "Remove this page" : "Remove these words", {
     kind: "quiet",

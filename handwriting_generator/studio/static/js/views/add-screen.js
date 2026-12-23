@@ -130,7 +130,11 @@ export async function screenWriting({ hand: opened, showResult }) {
 
   function showStatus() {
     const waiting = queue.items.length;
-    if (queue.trouble) {
+    const said = queue.trouble && `${waiting} ${queue.trouble.message}`;
+    if (said === status.dataset.said) return; // screen readers would read it out again
+    if (said) status.dataset.said = said;
+    else delete status.dataset.said;
+    if (said) {
       replace(status, h("div", { class: "problem", role: "alert" },
         h("p", {}, `${count(waiting, "word")} not saved yet. ${queue.trouble.message}${
           queue.kept ? " They are kept on this device." : ""}`),
@@ -242,6 +246,7 @@ export async function screenWriting({ hand: opened, showResult }) {
     el,
     ready() {
       canvas.layout();
+      if (innerHeight <= 500) canvas.el.parentElement.scrollIntoView();
       if (queue.items.length) queue.retry();
       advance();
     },

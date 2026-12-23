@@ -2,7 +2,7 @@
 
 import { api, isAbort, urls } from "../api.js";
 import { debounce, h, replace } from "../dom.js";
-import { count, facts, inkImage, isUsable, specimen, specimenText, traitsLine } from "../handwriting.js";
+import { charName, count, facts, inkImage, isUsable, specimen, specimenText, traitsLine } from "../handwriting.js";
 import { go, link } from "../router.js";
 import { saveFile } from "../save-file.js";
 import { device } from "../session.js";
@@ -83,7 +83,7 @@ function letterGroup(hand, name, letters, signal) {
   return h("div", { class: "letter-group" }, h("h3", {}, name),
     h("ul", { class: "letter-grid" }, letters.map((c) => h("li", {}, h("button", {
       type: "button", class: `letter ${c.count ? "" : "missing"}`,
-      "aria-label": c.count ? `${c.char}, ${count(c.count, "sample")}` : `${c.char}, not learned yet`,
+      "aria-label": c.count ? `${charName(c.char)}, ${count(c.count, "sample")}` : `${charName(c.char)}, not learned yet`,
       onclick: () => showLetter(hand, c, signal),
     },
     c.count > 0 && h("img", { class: "ink", src: urls.letter(hand, c.word, c.index), alt: "", loading: "lazy" }),
@@ -93,7 +93,7 @@ function letterGroup(hand, name, letters, signal) {
 function showLetter(hand, { char, count: samples }, signal) {
   const addLink = linkButton("Add writing", link("hands", hand.id, "add"), { kind: samples ? "plain" : "primary", onclick: () => dialog.close() });
   const body = h("div", {});
-  const dialog = openDialog(samples ? `${char}` : `No ${char} yet`, body, { className: "wide", actions: [addLink] });
+  const dialog = openDialog(samples ? charName(char) : `No ${charName(char)} yet`, body, { className: "wide", actions: [addLink] });
   if (!samples) {
     replace(body, h("p", {}, "Write a word that has one and it will show up here."));
     return;
@@ -182,7 +182,7 @@ function exportHand(hand, btn) {
   return whileBusy(btn, "Exporting", async () => {
     try {
       const { blob } = await api.exportHand(hand.id);
-      await saveFile(blob, `${hand.name}.zip`);
+      saveFile(blob, `${hand.name}.zip`);
     } catch (error) {
       toastError(error);
     }

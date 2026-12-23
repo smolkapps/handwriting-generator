@@ -8,7 +8,7 @@ const fromHomeScreen = () => navigator.standalone === true;
 
 export const canShare = (file) => Boolean(navigator.canShare?.({ files: [file] }));
 
-export async function saveFile(blob, name) {
+export function saveFile(blob, name) {
   const file = new File([blob], name.replace(/[/\\:]+/g, "-"), { type: blob.type });
   if (fromHomeScreen() && canShare(file)) {
     offerShare(file);

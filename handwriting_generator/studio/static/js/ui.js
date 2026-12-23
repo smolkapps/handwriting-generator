@@ -71,6 +71,7 @@ export function field(label, input, { hint, after } = {}) {
     input.setAttribute("aria-invalid", String(Boolean(message)));
     if (message) input.focus();
   };
+  input.addEventListener("input", () => !error.hidden && el.showError(""));
   return el;
 }
 
@@ -130,6 +131,7 @@ export function openDialog(title, content, { actions = [], className = "", onclo
   const opener = document.activeElement;
   el.addEventListener("click", (e) => e.target === el && el.close());
   el.addEventListener("close", () => {
+    if (el.contains(region)) document.body.append(region);
     el.remove();
     onclose?.();
     if (opener?.isConnected) opener.focus({ preventScroll: true });
@@ -160,12 +162,16 @@ export function confirmDialog({ title, text, confirm, danger = false, extra = []
 // -- messages --------------------------------------------------------------------------
 
 const region = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
+const quietRegion = h("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
+document.body.append(region, quietRegion);
 let toastTimer;
 
 /** A short message about something that just happened, with an optional way to reverse it. */
 export function toast(text, { action, stay = false } = {}) {
   clearTimeout(toastTimer);
-  if (!region.isConnected) document.body.append(region);
+  // An open dialog covers the rest of the page, so the message goes inside it.
+  const home = document.querySelector("dialog[open]") || document.body;
+  if (region.parentElement !== home) home.append(region);
   const close = () => region.replaceChildren();
   replace(region, h("div", { class: "toast" }, h("p", {}, text),
     action && h("button", {
@@ -181,9 +187,7 @@ export function toastError(error) {
 }
 
 /** Tell screen readers without changing what is on screen. */
-const quietRegion = h("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
 export function announce(text) {
-  if (!quietRegion.isConnected) document.body.append(quietRegion);
   quietRegion.textContent = "";
   setTimeout(() => { quietRegion.textContent = text; }, 50);
 }

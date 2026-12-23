@@ -4,6 +4,7 @@ import { api, isAbort, urls } from "../api.js";
 import { Cropper, turned } from "../cropper.js";
 import { debounce, h, replace } from "../dom.js";
 import { count } from "../handwriting.js";
+import { saveFile } from "../save-file.js";
 import { device, session } from "../session.js";
 import { button, field, filePicker, loading, problem, toast, toastError, whileBusy } from "../ui.js";
 import { phoneButton } from "./phone-link.js";
@@ -74,10 +75,24 @@ export async function photoWriting({ hand, way, showResult }) {
     }
   }
 
+  const sheetStyle = hand.style === "cursive" ? "cursive" : "print";
+
+  /** Opened from an iPad home screen there is no download, and following the link would lose the page. */
+  async function getSheet(e) {
+    if (!navigator.standalone) return;
+    e.preventDefault();
+    try {
+      const { blob } = await api.sheet(sheetStyle);
+      saveFile(blob, "Handwriting sheet.pdf");
+    } catch (error) {
+      toastError(error);
+    }
+  }
+
   function sheetOffer() {
     return h("div", { class: "aside-action" },
       h("p", {}, "Prefer lines to write on? ",
-        h("a", { href: urls.sheet(hand.style === "cursive" ? "cursive" : "print"), download: "" }, "Print a ruled sheet"),
+        h("a", { href: urls.sheet(sheetStyle), download: "", onclick: getSheet }, "Print a ruled sheet"),
         ", fill it in, then add the photo here."),
       filePicker("Add a filled-in sheet", { accept: ACCEPT, kind: "plain", onpick: (file) => sendPhoto(file, true) }));
   }

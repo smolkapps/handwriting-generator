@@ -3,7 +3,7 @@
 import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { link } from "../router.js";
-import { pageHead } from "../ui.js";
+import { pageHead, toastError } from "../ui.js";
 import { screenWriting } from "./add-screen.js";
 import { photoWriting } from "./add-photo.js";
 import { learnedPage } from "./learned.js";
@@ -24,7 +24,7 @@ export async function addView({ id, way }) {
     part?.leave?.();
     part = null;
     replace(el, learnedPage(result, {
-      ...options, onMore: start, onRemoved: start,
+      ...options, onMore: () => start().catch(toastError), onRemoved: start,
     }));
     el.querySelector("h1").focus();
     scrollTo(0, 0);

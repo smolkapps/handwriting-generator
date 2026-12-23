@@ -9,7 +9,7 @@ const SHAPES = {
   letter: "8.5 / 11", a4: "210 / 297", a5: "148 / 210", "card-4x6": "6 / 4", "card-5x7": "5 / 7", auto: "8.5 / 11",
 };
 const TYPING_MS = 300;
-const SLOW_MS = 700;
+const SLOW_MS = 1200;
 
 export class PagePreview {
   /** `extra` is shown under the page, beside the page numbers. */
@@ -22,8 +22,9 @@ export class PagePreview {
     this.where = h("span", { role: "status" });
     this.previous = button(chevron("left"), { "aria-label": "Previous page", class: "btn plain square", onclick: () => this.turnTo(this.page - 1) });
     this.next = button(chevron("right"), { "aria-label": "Next page", class: "btn plain square", onclick: () => this.turnTo(this.page + 1) });
+    this.busy = h("span", { class: "muted", role: "status" });
     this.turner = h("div", { class: "page-turner" }, this.previous, this.where, this.next);
-    this.el = h("div", { class: "preview" }, this.stage, this.message, h("div", { class: "preview-foot" }, this.turner, extra));
+    this.el = h("div", { class: "preview" }, this.stage, this.message, h("div", { class: "preview-foot" }, this.turner, extra, this.busy));
     this.showPages();
   }
 
@@ -49,7 +50,7 @@ export class PagePreview {
     }
     const request = new AbortController();
     this.request = request;
-    this.slow = setTimeout(() => this.stage.classList.add("slow"), SLOW_MS);
+    this.slow = setTimeout(() => { this.busy.textContent = "Updating"; }, SLOW_MS);
     try {
       const { blob, headers } = await api.render({ ...this.options, page_index: this.page }, request.signal);
       const pages = Number(headers.get("X-Page-Count")) || 1;
@@ -70,7 +71,7 @@ export class PagePreview {
       this.showPages();
     } catch (error) {
       if (isAbort(error) || this.request !== request) return;
-      this.stage.classList.remove("slow");
+      this.quick();
       if (error.status === 429) {
         this.timer = setTimeout(() => this.draw(), (error.retryAfter || 2) * 1000);
         return;
@@ -79,9 +80,13 @@ export class PagePreview {
     }
   }
 
-  show(image, url) {
+  quick() {
     clearTimeout(this.slow);
-    this.stage.classList.remove("slow");
+    this.busy.textContent = "";
+  }
+
+  show(image, url) {
+    this.quick();
     setStyle(this.stage, { "--shape": image ? `${image.naturalWidth} / ${image.naturalHeight}` : SHAPES[this.options.page] });
     this.stage.replaceChildren(...(image ? [image] : []));
     this.message.replaceChildren();

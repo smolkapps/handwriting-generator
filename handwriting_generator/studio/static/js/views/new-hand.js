@@ -22,7 +22,7 @@ export function newHandPage(hands) {
   });
   const suggest = () => {
     if (!nameIsTheirs) {
-      const writer = answers.mine ? "" : answers.writer.trim();
+      const writer = answers.mine ? "" : answers.writer.trim() || "Someone";
       nameInput.value = suggestName({ ...answers, writer }, taken);
     }
   };
