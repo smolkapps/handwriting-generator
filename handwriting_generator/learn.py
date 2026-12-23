@@ -22,6 +22,7 @@ _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
 
 SURE, USABLE = 0.17, 0.06  # typical letter likeness for "learned" and "check this one"
+TORN = 0.05
 
 
 @dataclass
@@ -189,7 +190,7 @@ def _read_page(
     seen = set()
     for i, (view, found, _) in read.items():
         size = page_size * (view.x_height / page_size) ** 0.35
-        new = _file_line(lines[i].alpha, view, found, i, size, pen)
+        new = _file_line(lines[i].alpha, view, found, i, size, pen, lines[i].torn)
         made += [w for _, w in new]
         seen |= {mine[i][k] for k, _ in new}
     return made, [w for k, w in enumerate(words) if k not in seen]
@@ -240,10 +241,12 @@ def _fill_in(where: List[Optional[int]]) -> List[Optional[int]]:
 
 def _file_line(
     ink: np.ndarray, view: View, found: Sequence[Optional[Match]], line: int, size: float, pen: float,
+    torn: Optional[np.ndarray] = None,
 ) -> List[Tuple[int, NewWord]]:
     """Cut the matched words out of a line, each with its own ink and nobody else's.
 
-    Returns ``(position in found, word)`` for every word worth keeping.
+    ``torn`` marks where ink was cut from the next line's. Returns ``(position in
+    found, word)`` for every word worth keeping.
     """
     matches = [f for f in found if f is not None]
     if not matches:
@@ -269,7 +272,7 @@ def _file_line(
     if len(text) >= NOBODY:
         return []
     owner = owners(ink, text, cuts, base, size, tilt)
-    drop_crumbs(owner, text, base, size)
+    drop_crumbs(owner, text, base, size, pen)
     for k, f in enumerate(matches):
         # A full stop with no ink of its own wasn't written, or can't be told from
         # the end of the last letter. Learn the word without it.
@@ -294,6 +297,9 @@ def _file_line(
         )
         if word is not None:
             word.line = line
+            if torn is not None:  # half a loop is a poor sample while there are whole ones
+                for i in set(owner[mine & torn].tolist()):
+                    word.scores[i - first[k]] = min(word.scores[i - first[k]], TORN)
             made.append((k, word))
     for k, word in made:
         if k + 1 < len(edges):
@@ -314,7 +320,9 @@ def _file_word(f: Match, ink, cuts, base, size, tilt, pen) -> Optional[NewWord]:
     owner = owners(ink, f.text, cuts, base, size, tilt)
     joins = describe_joins(ink, owner, cuts, base, size, tilt)
     shapes = [shape(np.where(owner == i, ink, 0.0), base, size, tilt) for i in range(len(f.text))]
-    empty = [f.text[i] for i in range(len(f.text)) if not (owner == i).any()]
+    # The least a letter can be is a short stroke, a third as long as an "x" is tall.
+    ink_needed = [0.33 * pen * size**2 if ch.isalnum() else 0.0 for ch in f.text]
+    empty = [ch for i, ch in enumerate(f.text) if float(ink[owner == i].sum()) <= ink_needed[i]]
     sure = likeness >= SURE and float(f.scores.min()) > 0.004 and not empty
     return NewWord(
         text=f.text, ink=(np.clip(ink, 0, 1) * 255 + 0.5).astype(np.uint8), baseline=base, x_height=size,

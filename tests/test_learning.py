@@ -184,6 +184,32 @@ def test_a_comma_nobody_wrote_is_not_learned(hand):
     assert hand.coverage()[","] == 0
 
 
+def test_writing_from_the_next_line_is_not_part_of_a_letter():
+    """On a page with tall loops and close lines, an "on" from the line below was
+    kept as the "u" of "surprised" because it was bigger, and the real "u" thrown away."""
+    from handwriting_generator.learn import _draw_strokes
+    from handwriting_generator.split import NOBODY, drop_crumbs, owners
+
+    x, base = 40.0, 200.0
+    word = pens.write("sun", x_height=x, baseline=base, left=60)
+    middle = 60 + x * np.mean(pens.splits("sun")[1:3])
+    below = pens.write("on", x_height=1.3 * x, baseline=base + 1.75 * x, left=middle - x)
+    loop = [[[middle + 1.6 * x + 6 * np.cos(a), base + 0.5 * x + 0.5 * x * np.sin(a), 0, 0.5]
+             for a in np.linspace(0, 6.3, 30)]]  # the top of an "l", touching the "n"
+    ink, line, size = _draw_strokes({"strokes": word + below + loop, "x_height": x, "baseline": base, "pen": 5})
+    alone, line2, _ = _draw_strokes({"strokes": word, "x_height": x, "baseline": base, "pen": 5})
+    shift = size / x * (60 - min(p[0] for s in word + below + loop for p in s)) + 8
+    cuts = (pens.splits("sun") * size + shift).tolist()
+    owner = owners(ink, "sun", cuts, line, size, 0.0)
+    drop_crumbs(owner, "sun", line, size, 0.12 * size)
+    for i, ch in enumerate("sun"):
+        rows = np.nonzero((owner == i).any(1))[0]
+        assert rows[0] < line - 0.7 * size, f"the {ch} itself is kept"
+        assert rows[-1] < line + 0.6 * size, f"and nothing hangs from the {ch}"
+    kept = float(ink[owner != NOBODY].sum())
+    assert 0.9 < kept / float(alone.sum()) < 1.12
+
+
 @pytest.mark.parametrize("bad,problem", [
     (np.full((400, 600), 250, np.uint8), "No writing"),
     (np.full((400, 600), 3, np.uint8), "No writing"),

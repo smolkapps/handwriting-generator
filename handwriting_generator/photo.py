@@ -75,7 +75,7 @@ def read_text(data: bytes, *, crop: Crop = None, turn: int = 0) -> str:
     plain = _recognise(page)
     try:
         tidy = _recognise(_tidied(page))
-    except HandwritingError:
+    except HandwritingError:  # no lines to tidy; what was read is still something
         return plain
     return plain if len(plain.split()) >= 0.9 * len(tidy.split()) else tidy
 
@@ -103,25 +103,35 @@ def _tidied(page: Image.Image) -> Image.Image:
 
 
 def _recognise(page: Image.Image) -> str:
+    buf = io.BytesIO()
+    page.save(buf, format="PNG", compress_level=1)
+    for _attempt in range(2):  # it's a system service, sometimes caught restarting
+        found = _ask_vision(buf.getvalue())
+        if found is not None:
+            return _in_reading_order(found)
+    raise HandwritingError("This Mac's text reader isn't answering. Try again, or type what the page says.")
+
+
+def _ask_vision(raw: bytes) -> Optional[List[Tuple[float, float, float, str]]]:
+    """``(middle, left, height, text)`` for each piece of text, or None if it failed."""
     import Vision
     from Foundation import NSData
 
-    buf = io.BytesIO()
-    page.save(buf, format="PNG", compress_level=1)
-    raw = buf.getvalue()
     handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(
         NSData.dataWithBytes_length_(raw, len(raw)), None)
     request = Vision.VNRecognizeTextRequest.alloc().init()
     request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
     request.setUsesLanguageCorrection_(True)
     ok, _error = handler.performRequests_error_([request], None)
+    if not ok:
+        return None
     found = []
-    for seen in (request.results() or []) if ok else []:
+    for seen in request.results() or []:
         best = seen.topCandidates_(1)
         if best:
             box = seen.boundingBox()
             found.append((1.0 - box.origin.y - box.size.height / 2, box.origin.x, box.size.height, str(best[0].string())))
-    return _in_reading_order(found)
+    return found
 
 
 def _in_reading_order(found: List[Tuple[float, float, float, str]]) -> str:

@@ -172,6 +172,10 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
             fits = _TALL if above else _TAILED
             likely = [i for i in np.nonzero(share)[0] if text[i] in fits]
             allowed = np.array(likely or np.nonzero(share)[0])
+            tip = box[0].start + start if above else box[0].stop + start
+            if not likely and abs(baseline - tip) > (1.75 if above else 0.6) * x_height:
+                here[piece] = NOBODY  # a loop from the next line, touching this one
+                continue
             if len(allowed) == 1:
                 # Only one of them is a letter that reaches up (or down) here.
                 here[piece] = allowed[0]
@@ -187,35 +191,49 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
         if above:
             # A dot or bar that floats free belongs to a letter that has one.
             far = far - np.array([0.35 * _FLOATS.get(c, 0.0) for c in text])
-        here[piece] = int(np.argmin(far))
+        nearest = int(np.argmin(far))
+        reaches = text[nearest] in _FLOATS or text[nearest] in _TALL if above else text[nearest] in _TAILED
+        here[piece] = nearest if reaches else NOBODY
 
 
 _PARTS = frozenset("ij!?:;%\"=")  # letters made of pieces that don't touch
 
 
-def drop_crumbs(owner: np.ndarray, text: str, baseline: float, x_height: float) -> None:
+def drop_crumbs(owner: np.ndarray, text: str, baseline: float, x_height: float, pen: float) -> None:
     """Disown bits that can't belong to their letter: tails from the line above,
     stray dots, leftovers of ruling. Strokes that nearly touch are kept.
     """
     near = max(1, int(round(0.16 * x_height)))
+    top, bottom = baseline - 1.2 * x_height, baseline + 0.15 * x_height
     for i, box in enumerate(ndi.find_objects((owner + 1).astype(np.int32) * (owner != NOBODY), len(text))):
-        if box is None:
+        if box is None or text[i] == "\0":
             continue
         here = owner[box]
         labels, count = ndi.label(here == i, _EIGHT)
         if count < 2:
             continue
         sizes = np.bincount(labels.ravel(), minlength=count + 1)
-        sizes[0] = 0
-        main = labels == sizes.argmax()
-        close = ndi.binary_dilation(main, _EIGHT, iterations=near)
+        on_line = labels[max(0, int(top) - box[0].start): max(0, int(bottom) - box[0].start)]
+        body = np.bincount(on_line.ravel(), minlength=count + 1)
+        sizes[0] = body[0] = 0
+        # The letter is what sits on the line, however big a stranger's loop is.
+        most = int(np.argmax(body if body.any() else sizes))
+        close = ndi.binary_dilation(labels == most, _EIGHT, iterations=near)
         for k in range(1, count + 1):
+            if k == most:
+                continue
             piece = labels == k
-            if sizes[k] == sizes.max() or (piece & close).any():
-                continue
-            up = (baseline - (np.nonzero(piece.any(1))[0].mean() + box[0].start)) / x_height
-            if text[i] in _PARTS and -0.6 < up < 2.6:
-                continue
+            rows, cols = np.nonzero(piece.any(1))[0], np.nonzero(piece.any(0))[0]
+            up = (baseline - (rows.mean() + box[0].start)) / x_height
+            if text[i] in _PARTS:
+                if -0.6 < up < 2.6:
+                    continue
+            elif (piece & close).any():
+                speck = sizes[k] < 0.5 * pen * pen
+                rule = rows[-1] - rows[0] + 1 < 0.6 * pen and cols[-1] - cols[0] > 3 * pen
+                below = rows[0] + box[0].start > baseline and text[i] not in _TAILED
+                if not (speck or below or (rule and text[i].isalnum())):
+                    continue
             here[piece] = NOBODY
 
 

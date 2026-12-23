@@ -244,6 +244,7 @@ class Line:
     x_height: float
     top: int = 0
     left: int = 0
+    torn: Optional[np.ndarray] = None  # where a loop was cut off from the next line's writing
 
 
 def comfortable_size(gray: np.ndarray) -> np.ndarray:
@@ -273,11 +274,16 @@ def find_lines(alpha: np.ndarray) -> List[Line]:
     if not tracks:
         return []
     owner = _assign_ink(page, tracks, pitch)
+    seam = (owner[1:] != owner[:-1]) & (owner[1:] > 0) & (owner[:-1] > 0)
+    torn = np.zeros(page.shape, np.float32)
+    torn[1:] += seam
+    torn[:-1] += seam
     lines = []
     for i, track in enumerate(tracks, start=1):
         a = max(0, int(track.min() - 1.3 * pitch))
         b = min(len(page), int(track.max() + 1.2 * pitch) + 1)
-        line = _straighten(np.where(owner[a:b] == i, page[a:b], 0.0), track - a, pitch)
+        mine = owner[a:b] == i
+        line = _straighten(np.where(mine, page[a:b], 0.0), np.where(mine, torn[a:b], 0.0), track - a, pitch)
         if line is not None:
             line.top += a
             lines.append(line)
@@ -418,7 +424,7 @@ def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.
     return out
 
 
-def _straighten(ink: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Line]:
+def _straighten(ink: np.ndarray, torn: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Line]:
     cols = np.nonzero(ink.max(0) > 0.4)[0]
     if len(cols) < 4:
         return None
@@ -433,7 +439,10 @@ def _straighten(ink: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Li
     base, x_height = body_guesses(flat)[0]
     inked = np.nonzero(flat.max(1) > 0.2)[0]
     top, bottom = max(0, inked[0] - 3), min(len(flat), inked[-1] + 4)
-    return Line(flat[top:bottom], base - top, x_height, top=int(level.mean() - up + top), left=x0)
+    edge = None
+    if torn.any():
+        edge = ndi.map_coordinates(torn, [rows[top:bottom], xs[top:bottom]], order=0, mode="constant") > 0
+    return Line(flat[top:bottom], base - top, x_height, top=int(level.mean() - up + top), left=x0, torn=edge)
 
 
 def body_guesses(alpha: np.ndarray) -> List[Tuple[float, float]]:

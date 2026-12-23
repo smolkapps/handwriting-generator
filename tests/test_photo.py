@@ -8,8 +8,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from handwriting_generator import photo
 from handwriting_generator.errors import HandwritingError, UnreadableImage
-from handwriting_generator.photo import open_photo, preview
+from handwriting_generator.photo import open_photo, preview, read_text
+
+from . import pens
 
 
 def _page():
@@ -71,3 +74,17 @@ def test_huge_and_broken_files_are_refused():
 def test_preview_is_small_and_upright():
     data, w, h = preview(_save(_page().resize((3000, 4500)), "JPEG"), max_side=800)
     assert (w, h) == (533, 800) and len(data) < 200_000
+
+
+def test_a_reader_that_fails_is_not_a_page_without_words(monkeypatch):
+    """The system's text reader can crash. Saying "nothing here" would blame the photo."""
+    page, said = pens.photo(["hello brown fox"], "print"), [(0.5, 0.1, 0.1, "hello brown fox")]
+    monkeypatch.setattr(photo, "can_read_text", lambda: True)
+    answers = [None, said, said]
+    monkeypatch.setattr(photo, "_ask_vision", lambda _: answers.pop(0))
+    assert read_text(page) == "hello brown fox", "it tries once more"
+    monkeypatch.setattr(photo, "_ask_vision", lambda _: [])
+    assert read_text(page) == ""
+    monkeypatch.setattr(photo, "_ask_vision", lambda _: None)
+    with pytest.raises(HandwritingError, match="isn't answering"):
+        read_text(page)
