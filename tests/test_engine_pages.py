@@ -9,6 +9,7 @@ from handwriting_generator import learn_photo
 from handwriting_generator.hand import HandStore
 from handwriting_generator.ink import _assign_ink, _track_lines
 from handwriting_generator.learn import _draw_strokes
+from handwriting_generator.sheet import _square_up, sheet_pdf
 
 from . import pens
 
@@ -55,3 +56,14 @@ def test_a_tail_that_touches_the_next_line_goes_back_to_its_own():
     wrong = clear & (owner != ink.argmax(0) + 1)
     assert owner.max() == 3
     assert wrong.sum() < 0.01 * clear.sum()  # loops really knotted together can't be told apart
+
+
+def test_a_dark_corner_of_the_table_is_not_a_printed_mark():
+    """It is further out than any mark, so the page was squared up to it instead."""
+    page = pytest.importorskip("pypdfium2").PdfDocument(sheet_pdf())[0].render(scale=200 / 72).to_pil().convert("L")
+    photo = np.full((2360, 1860), 235, np.uint8)
+    photo[80:2280, 80:1780] = np.asarray(page)[:2200, :1700]
+    photo[-70:, -70:] = 40
+    flat = _square_up(photo)
+    assert flat is not None
+    assert np.abs(flat.astype(int) - np.asarray(page)[:2200, :1700]).mean() < 4

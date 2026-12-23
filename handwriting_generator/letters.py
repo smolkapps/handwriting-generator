@@ -156,9 +156,11 @@ def _conv(x: np.ndarray, kernel: np.ndarray, bias: np.ndarray) -> np.ndarray:
     d = kernel.shape[0]
     padded = np.pad(x, ((0, 0), (2, 2), (2, 2)))
     out = np.zeros((d, h * w), np.float32)
+    # Before 2.3, NumPy multiplied matrices ten times slower unless each lay in one block.
+    cells = np.ascontiguousarray(kernel.transpose(2, 3, 0, 1))
     for i in range(5):
         for j in range(5):
-            out += kernel[:, :, i, j] @ padded[:, i: i + h, j: j + w].reshape(c, -1)
+            out += cells[i, j] @ padded[:, i: i + h, j: j + w].reshape(c, -1)
     out += bias[:, None]
     return np.maximum(out, 0.0, out=out).reshape(d, h, w)
 
