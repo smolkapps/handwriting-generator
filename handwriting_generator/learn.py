@@ -16,13 +16,14 @@ from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
-from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, shape, touches
+from .split import (
+    NOBODY, STAND_IN, body, describe_joins, drop_crumbs, owners, profile, shape, touches,
+)
 
 _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
 
 SURE, USABLE = 0.17, 0.06  # typical letter likeness for "learned" and "check this one"
-TORN = 0.05
 
 
 @dataclass
@@ -202,7 +203,7 @@ def _read_page(
     seen = set()
     for i, (view, found, _) in read.items():
         size = page_size * (view.x_height / page_size) ** 0.35
-        new = _file_line(lines[i].alpha, view, found, i, size, pen, lines[i].torn)
+        new = _file_line(lines[i].alpha, view, found, i, size, pen)
         made += [w for _, w in new]
         seen |= {mine[i][k] for k, _ in new}
     return made, [w for k, w in enumerate(words) if k not in seen]
@@ -253,12 +254,10 @@ def _fill_in(where: List[Optional[int]]) -> List[Optional[int]]:
 
 def _file_line(
     ink: np.ndarray, view: View, found: Sequence[Optional[Match]], line: int, size: float, pen: float,
-    torn: Optional[np.ndarray] = None,
 ) -> List[Tuple[int, NewWord]]:
     """Cut the matched words out of a line, each with its own ink and nobody else's.
 
-    ``torn`` marks where ink was cut from the next line's. Returns ``(position in
-    found, word)`` for every word worth keeping.
+    Returns ``(position in found, word)`` for every word worth keeping.
     """
     matches = [f for f in found if f is not None]
     if not matches:
@@ -271,7 +270,7 @@ def _file_line(
     for k, (f, span) in enumerate(zip(matches, spans)):
         if k == 0 or span[0] - spans[k - 1][-1] > 0.9 * size:
             left = -1e6 if k == 0 else spans[k - 1][-1] + 0.3 * size
-            text += "\0"
+            text += STAND_IN
             cuts.append(left)
             cuts.append(span[0] - (0.35 if k else 0.5) * size)
         else:
@@ -279,12 +278,12 @@ def _file_line(
         first.append(len(text))
         text += f.text
         cuts += span[1:-1]
-    text += "\0"
+    text += STAND_IN
     cuts += [spans[-1][-1] + 0.5 * size, 1e6]
     if len(text) >= NOBODY:
         return []
     owner = owners(ink, text, cuts, base, size, tilt)
-    drop_crumbs(owner, text, base, size, pen)
+    drop_crumbs(owner, text, cuts, base, size, tilt, pen)
     for k, f in enumerate(matches):
         # A full stop with no ink of its own wasn't written, or can't be told from
         # the end of the last letter. Learn the word without it.
@@ -309,9 +308,6 @@ def _file_line(
         )
         if word is not None:
             word.line = line
-            if torn is not None:  # half a loop is a poor sample while there are whole ones
-                for i in set(owner[mine & torn].tolist()):
-                    word.scores[i - first[k]] = min(word.scores[i - first[k]], TORN)
             made.append((k, word))
     for k, word in made:
         if k + 1 < len(edges):

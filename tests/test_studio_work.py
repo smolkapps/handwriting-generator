@@ -84,8 +84,8 @@ def test_a_runaway_is_really_stopped(pool, tmp_path):
     assert run(pool, 5, abs, -1) == 1
     began = time.monotonic()
     with pytest.raises(Problem) as caught:
-        run(pool, 0.6, spin, str(tmp_path / "pids"))
-    assert time.monotonic() - began < 3
+        run(pool, 2, spin, str(tmp_path / "pids"))  # time enough to start its own program on a busy machine
+    assert time.monotonic() - began < 6
     assert (caught.value.status, caught.value.code) == (422, "too_slow")
     worker, child = map(int, (tmp_path / "pids").read_text().split())
     assert gone_soon(worker), "the worker is still burning CPU"

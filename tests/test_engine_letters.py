@@ -12,7 +12,7 @@ import pytest
 
 from handwriting_generator import learn_strokes
 from handwriting_generator.hand import HandStore
-from handwriting_generator.split import NOBODY, owners
+from handwriting_generator.split import NOBODY, drop_crumbs, owners
 
 from . import pens
 
@@ -57,3 +57,24 @@ def test_no_letter_is_filed_under_its_neighbour(hand, style, lean):
         word, = learn_strokes(hand, [entry]).added
         lost += [f"{text}[{i}] kept {share:.2f}" for i, share in enumerate(kept(hand, word, entry, style)) if share < 0.5]
     assert not lost
+
+
+@pytest.mark.parametrize("text", ["on", "one", "in"])
+def test_a_scrap_of_ruling_is_not_part_of_the_letter_it_touches(hand, text):
+    """An "o" with a rule running off to its left drew that rule in every new word."""
+    entry = pens.entry(text, left=500.0)
+    crossed_out = pens.write("mum", left=0.0)  # something the text doesn't mention
+    y = entry["baseline"] + 14.0
+    rule = [[330.0, y, 0, 0.1], [560.0, y, 9, 0.1]]
+    word, = learn_strokes(hand, [{**entry, "strokes": [*crossed_out, rule, *entry["strokes"]]}]).added
+    assert word.text == text and word.status == "ok"
+    assert word.cuts[0] < 0.8 * word.x_height, "the word starts with bare rule"
+
+
+def test_a_letter_is_not_a_mark_somewhere_else_on_the_line():
+    """The "C" of "Choose" hadn't come out, and a scrap 14 letters away was filed as it."""
+    owner = np.full((60, 400), NOBODY, np.uint8)
+    owner[20:24, 300:340] = 0  # the scrap, the only ink the "C" was given
+    owner[20:40, 21:39] = 1
+    drop_crumbs(owner, "Ch", [0.0, 20.0, 40.0], 40.0, 20.0, 0.0, 3.0)
+    assert not (owner == 0).any() and (owner == 1).sum() == 20 * 18

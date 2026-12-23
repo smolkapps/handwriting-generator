@@ -201,7 +201,7 @@ def test_writing_from_the_next_line_is_not_part_of_a_letter():
     shift = size / x * (60 - min(p[0] for s in word + below + loop for p in s)) + 8
     cuts = (pens.splits("sun") * size + shift).tolist()
     owner = owners(ink, "sun", cuts, line, size, 0.0)
-    drop_crumbs(owner, "sun", line, size, 0.12 * size)
+    drop_crumbs(owner, "sun", cuts, line, size, 0.0, 0.12 * size)
     for i, ch in enumerate("sun"):
         rows = np.nonzero((owner == i).any(1))[0]
         assert rows[0] < line - 0.7 * size, f"the {ch} itself is kept"
