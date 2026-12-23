@@ -142,6 +142,36 @@ def test_account_page(visit, server_url, give_hand, shot):
     expect(page.get_by_role("alert").filter(has_text=re.compile("password", re.I)).first).to_be_visible()
 
 
+def test_joining_by_invite_and_a_forgotten_password(visit, invite_only, shot):
+    url, admin = invite_only
+    page = visit(url)
+    expect(page.get_by_text("open the invite link you were sent")).to_be_visible()
+    email = f"kim-{uuid.uuid4().hex[:8]}@example.com"
+
+    invite = admin("invite")
+    page.goto(invite)
+    page.get_by_label("Your name").fill("Kim")
+    page.get_by_label("Email").fill(email)
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Create account").click()
+    expect(page.get_by_role("heading", name="New handwriting")).to_be_visible(timeout=30000)
+
+    late = visit(invite)  # someone else with the same link
+    late.get_by_label("Email").fill("late@example.com")
+    late.get_by_label("Password").fill(PASSWORD)
+    late.get_by_role("button", name="Create account").click()
+    expect(late.get_by_role("alert").filter(has_text=re.compile("invite|used|expired", re.I))).to_be_visible()
+    expect(late.get_by_label("Email")).to_have_value("late@example.com")
+
+    late.goto(admin("reset", email))
+    late.get_by_label("New password").fill("a brand new password")
+    late.get_by_role("button", name="Save password").click()
+    expect(late.get_by_role("heading", name="Password changed")).to_be_visible()
+    late.get_by_role("link", name="Sign in").click()
+    sign_in(late, email, "a brand new password")
+    expect(late.get_by_role("heading", name="New handwriting")).to_be_visible(timeout=30000)
+
+
 def test_reset_links_that_have_expired(visit, server_url, shot):
     page = visit(f"{server_url}/#/reset/no-such-token")
     page.get_by_label("New password").fill("another long password")
@@ -158,7 +188,7 @@ def test_local_studios_have_no_accounts(open_page, studio_url, give_hand):
     expect(page.get_by_role("link", name="Account")).to_have_count(0)
 
 
-def test_carrying_on_with_a_phone(visit, server_url, give_hand, shot):
+def test_carrying_on_with_a_phone(visit, server_url, give_hand, write, shot):
     page = visit(server_url, "laptop")
     join(page, server_url)
     hand = give_hand(page, "Mine", ["on"])
@@ -169,7 +199,17 @@ def test_carrying_on_with_a_phone(visit, server_url, give_hand, shot):
     expect(code).to_be_visible()
     assert code.evaluate("(img) => img.decode().then(() => img.naturalWidth)") > 50
     shot(page, "phone-code")
-    expect(dialog.locator("code")).to_contain_text("/link/")
+    address = dialog.locator("code").inner_text()
+
+    # The other device needs no password, and lands on the canvas for the same handwriting.
+    if address.startswith(server_url):
+        phone = visit(address)
+        expect(phone).to_have_url(re.compile(f"#/hands/{hand}/add/screen"))
+        word = phone.locator(".prompt-word")
+        expect(word).not_to_have_text(re.compile(r"^\s*$"))
+        write(phone, word.inner_text(), pointer="touch")
+        phone.get_by_role("button", name="Next").click()
+        expect(phone.locator(".written.saved, .written.skipped")).to_have_count(1, timeout=30000)
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
 

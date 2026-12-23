@@ -13,6 +13,7 @@ def test_letters_and_the_words_they_came_from(open_page, studio_url, give_hand, 
     page = open_page(studio_url, size)
     give_hand(page, "Mine, cursive", style="cursive", side="right", to_check=["wall"])
     page.goto(f"{studio_url}/#/hands")
+    page.reload()
     shot(page, "handwritings")
     page.get_by_role("link", name=re.compile("Mine, cursive")).first.click()
     expect(page.get_by_role("heading", name="Mine, cursive")).to_be_visible()
@@ -34,6 +35,7 @@ def test_letters_and_the_words_they_came_from(open_page, studio_url, give_hand, 
     expect(page.get_by_role("dialog").get_by_role("heading", name="No Q yet")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_role("button", name="period, not learned yet")).to_be_visible()
     no_sideways_scroll(page)
 
 

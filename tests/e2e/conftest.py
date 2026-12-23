@@ -5,7 +5,7 @@ They are skipped unless Playwright is installed::
     pip install playwright && playwright install chromium webkit
     pytest tests/e2e
 
-Each run starts its own studio on empty temporary folders. To use one that is
+Each file gets its own studio on an empty temporary folder. To use one that is
 already running instead, set ``HANDWRITE_E2E_URL`` (one person's studio) and
 ``HANDWRITE_E2E_ACCOUNTS_URL`` (a server with open sign-up). Other settings:
 ``HANDWRITE_E2E_BROWSERS`` (default ``chromium,webkit``) and
@@ -83,7 +83,10 @@ def _start(home: Path, command: str, *args: str):
     pytest.fail(f"The studio didn't start:\n{(home / 'studio.log').read_text()}")
 
 
-@pytest.fixture(scope="session")
+# One studio per file: starting takes a second, and a whole run would hit the server's upload limits.
+
+
+@pytest.fixture(scope="module")
 def studio_url(tmp_path_factory):
     if url := os.environ.get("HANDWRITE_E2E_URL"):
         yield url.rstrip("/")
@@ -94,7 +97,7 @@ def studio_url(tmp_path_factory):
     process.wait(20)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def server_url(tmp_path_factory):
     if url := os.environ.get("HANDWRITE_E2E_ACCOUNTS_URL"):
         yield url.rstrip("/")
@@ -102,6 +105,26 @@ def server_url(tmp_path_factory):
     home = tmp_path_factory.mktemp("server")
     url, process = _start(home, "serve", "--data", str(home / "data"), "--signup", "open")
     yield url
+    process.terminate()
+    process.wait(20)
+
+
+@pytest.fixture(scope="module")
+def invite_only(tmp_path_factory):
+    """A server people can only join by invite: its address, and ``admin("invite")`` for the links its owner prints."""
+    if os.environ.get("HANDWRITE_E2E_URL"):
+        pytest.skip("Needs a server started here, to print links.")
+    home = tmp_path_factory.mktemp("invites")
+    url, process = _start(home, "serve", "--data", str(home / "data"), "--signup", "invite")
+
+    def admin(*args):
+        done = subprocess.run(
+            [sys.executable, "-m", "handwriting_generator", "accounts", "--data", str(home / "data"), *args],
+            cwd=ROOT, capture_output=True, text=True, timeout=60, check=True,
+        )
+        return re.search(r"https?://\S+", done.stdout).group()
+
+    yield url, admin
     process.terminate()
     process.wait(20)
 
@@ -252,9 +275,21 @@ _DRAW = """(canvas, [paths, pointerType, palm]) => {
 }"""
 
 
+def finger_drag(page, x, y, dx, dy, steps=10):
+    """A real touch drag, which the browser may also take as scrolling. Chromium only."""
+    if page.context.browser.browser_type.name != "chromium":
+        pytest.skip("Only Chromium can be sent real touch input.")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for i in range(1, steps + 1):
+        point = {"x": x + dx * i / steps, "y": y + dy * i / steps}
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [point]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
 def no_sideways_scroll(page):
     extra = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert extra <= 0, f"the page is {extra}px wider than the screen"
 
 
-__all__ = ["PASSWORD", "WORDS", "expect", "no_sideways_scroll"]
+__all__ = ["PASSWORD", "WORDS", "expect", "finger_drag", "no_sideways_scroll"]

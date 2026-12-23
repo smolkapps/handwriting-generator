@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from .conftest import expect
+from .conftest import expect, finger_drag
 
 
 def start(open_page, studio_url, give_hand, size="tablet", **options):
@@ -127,22 +127,30 @@ def test_a_word_the_learner_skipped_comes_back_with_its_reason(open_page, studio
     shot(page, "writing-again")
 
 
-def test_trusted_pen_and_touch_never_scroll_the_page(open_page, studio_url, give_hand, browser):
-    if browser.browser_type.name != "chromium":
-        pytest.skip("Only Chromium can be sent real pen and touch input.")
+def test_a_phone_held_sideways(open_page, studio_url, give_hand, write, shot):
+    page, _ = start(open_page, studio_url, give_hand, "phone")
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.reload()
+    expect(page.locator(".prompt-word")).not_to_have_text(re.compile(r"^\s*$"))
+    page.wait_for_timeout(200)
+    for part in (page.locator(".prompt-word"), page.get_by_role("button", name="Next"), page.locator(".ink-canvas")):
+        box = part.bounding_box()
+        assert box["y"] >= 0 and box["y"] + box["height"] <= 390, f"{part} must be on the screen without scrolling"
+    write(page, page.locator(".prompt-word").inner_text(), pointer="touch")
+    shot(page, "writing-sideways")
+
+
+def test_trusted_pen_and_touch_never_scroll_the_page(open_page, studio_url, give_hand):
     page, _ = start(open_page, studio_url, give_hand, "phone")
     page.evaluate("scrollTo(0, 120)")
     box = page.locator(".ink-canvas").bounding_box()
-    cdp = page.context.new_cdp_session(page)
     x, y = box["x"] + 60, box["y"] + 60
     before = page.evaluate("scrollY")
-    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
-    for i in range(12):
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + i * 6, "y": y + i * 9}]})
-    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    finger_drag(page, x, y, 70, 100)
     assert page.evaluate("scrollY") == before
     expect(page.get_by_role("button", name="Undo")).to_be_enabled()
     page.get_by_role("button", name="Clear").click()
+    cdp = page.context.new_cdp_session(page)
     mouse = {"button": "left", "buttons": 1, "clickCount": 1, "pointerType": "pen", "force": 0.6}
     cdp.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, **mouse})
     cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x + 50, "y": y + 30, **mouse})

@@ -6,7 +6,7 @@ import re
 import pytest
 
 from . import pen
-from .conftest import expect
+from .conftest import expect, finger_drag
 
 LETTER = ["Dear Sam thank you for the jam", "the garden is very quiet now", "but five brown birds have come"]
 LEARNED = re.compile(r"\d+ words? learned")
@@ -77,6 +77,18 @@ def test_an_old_letter_photographed_sideways(open_page, studio_url, give_hand, s
     assert after["words"] + after["needs_review"] < words["words"] + words["needs_review"]
     pick = "Choose a photo" if size == "laptop" else "Take or choose a photo"
     expect(page.get_by_text(pick, exact=True)).to_be_visible()
+
+
+def test_cropping_with_a_finger(open_page, studio_url, give_hand):
+    page, _ = open_way(open_page, studio_url, give_hand, "existing")
+    choose(page, name="letter.jpg", data=pen.photographed(LETTER))
+    corner = page.get_by_role("button", name="Move bottom left corner")
+    corner.scroll_into_view_if_needed()
+    box, before = corner.bounding_box(), page.evaluate("scrollY")
+    finger_drag(page, box["x"] + 22, box["y"] + 22, 40, -30)
+    after = corner.bounding_box()
+    assert after["x"] - box["x"] == pytest.approx(40, abs=3) and box["y"] - after["y"] == pytest.approx(30, abs=3)
+    assert page.evaluate("scrollY") == before
 
 
 def test_the_passage_is_already_known_so_nobody_types_it(open_page, studio_url, give_hand, shot):

@@ -119,8 +119,7 @@ def test_letters_it_has_not_learned_are_named(open_page, studio_url, give_hand):
     page, text, hand = start(open_page, studio_url, give_hand)
     text.fill("\u201cQuiet\u201d caf\u00e9, isn\u2019t it")
     note = page.locator(".text-notice")
-    expect(note).to_contain_text("Missing from Letters home: Q")
-    expect(note).to_contain_text("\u00e9")
+    expect(note).to_contain_text("Missing from Letters home: Q, \u00e9, quotation mark, comma, apostrophe.")
     note.get_by_role("link", name="Add writing").click()
     expect(page).to_have_url(re.compile(f"#/hands/{hand}/add/"))
 
@@ -149,6 +148,27 @@ def test_losing_the_connection_loses_nothing(open_page, studio_url, give_hand, s
     expect(page.get_by_text("Can't reach the studio")).to_be_hidden()
     assert settled(page) != good
     expect(text).to_have_value(LETTER + "\n\nPS. Bring boots.")
+
+
+def test_a_slow_page_says_it_is_updating(open_page, studio_url, give_hand):
+    page, text, _ = start(open_page, studio_url, give_hand)
+    text.fill("first")
+    good = settled(page)
+    held = []
+    page.route("**/api/render", lambda route: held.append(route))
+    text.fill("second")
+    expect(page.get_by_text("Updating")).to_be_visible()
+    assert page.locator(".page-stage img").get_attribute("src") == good
+    held[0].continue_()
+    expect(page.get_by_text("Updating")).to_have_count(0)
+
+
+def test_writing_before_any_handwriting_exists(open_page, empty_studio):
+    page = open_page(f"{empty_studio}/#/write")
+    page.get_by_label("Text", exact=True).fill("hello")
+    expect(page.get_by_alt_text("Page 1 of your text")).to_be_visible()
+    page.get_by_role("link", name="Add your own handwriting").click()
+    expect(page.get_by_role("heading", name="New handwriting")).to_be_visible()
 
 
 def test_choosing_another_handwriting(open_page, studio_url, give_hand, shot):
