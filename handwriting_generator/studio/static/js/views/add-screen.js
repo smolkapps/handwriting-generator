@@ -114,6 +114,9 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
 
   /** Says outright that the big word is the one to copy, which "write it" left open. */
   function howToWrite() {
+    if (needed.length && !needed.some((text) => !passed.has(text) || current.text === text)) {
+      return "Those were all the words for your page. Press Done, or write this one too.";
+    }
     const joined = hand.style === "cursive" ? " with the letters joined" : "";
     return hand.writer
       ? `Ask ${hand.writer} to write this word in the box${joined}.`
@@ -180,11 +183,8 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   /** How far along this is. The words count, not the letters: one example of each gives stiff, uneven pages. */
   function showProgress() {
     if (needed.length) {
-      const waiting = needed.filter((text) => !passed.has(text) || again.some((p) => p.text === text));
       const learned = needed.filter((text) => written.some((w) => w.item.text === text && w.status !== "skipped"));
-      progress.textContent = waiting.length
-        ? `${learned.length} of ${count(needed.length, "word")} for your page.`
-        : "Those were all the words for your page. Press Done, or write more.";
+      progress.textContent = `${learned.length} of ${count(needed.length, "word")} for your page.`;
       return;
     }
     const enough = hand.words >= GOOD_START && isUsable(hand);

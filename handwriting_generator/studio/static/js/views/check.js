@@ -111,7 +111,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
       words[words.indexOf(word)] = updated;
       if (words[position] === updated) {
         open(updated);
-        reason.textContent = "The lines have moved. Check them.";
+        reason.textContent = "Saved. The lines have moved, so check them.";
       }
       return true;
     } catch (error) {

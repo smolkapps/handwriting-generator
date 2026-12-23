@@ -99,7 +99,7 @@ def test_correcting_what_a_word_says(open_page, studio_url, give_hand, shot):
     says.fill("welly")
     page.wait_for_timeout(310)
     says.press("Enter")
-    expect(page.get_by_text("The lines have moved.")).to_be_visible()
+    expect(page.get_by_text("The lines have moved, so check them.")).to_be_visible()
     expect(letters).to_have_text(list("welly"))
     shot(page, "check-split-again")
     page.wait_for_timeout(310)
@@ -180,7 +180,7 @@ def test_typing_without_confirming_teaches_nothing(open_page, studio_url, give_h
     page, hand = start(open_page, studio_url, give_hand, "laptop")
     says = page.get_by_label("This says")
     first = says.input_value()
-    says.fill("jazqx yes"[:len(first) + 1])
+    says.fill("jazqxvkwybjaz"[:len(first) + 1])  # one letter more, which needs new lines
     if leave == "skip":
         page.get_by_role("button", name="Skip").click()
     else:

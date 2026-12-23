@@ -7,7 +7,9 @@ import { count } from "../handwriting.js";
 import { PHOTO_KEPT } from "../kept.js";
 import { saveFile } from "../save-file.js";
 import { device, session } from "../session.js";
-import { button, field, filePicker, loading, problem, toast, toastError, whileBusy } from "../ui.js";
+import {
+  button, clearWaitingToast, field, filePicker, loading, problem, toast, toastError, whileBusy,
+} from "../ui.js";
 import { phoneButton } from "./phone-link.js";
 
 const ACCEPT = "image/*,application/pdf";
@@ -123,6 +125,7 @@ export async function photoWriting({ hand, way, showResult }) {
   async function sendPhoto(file, sheet = false) {
     const refuse = (message) => (image ? toast(message, { stay: true }) : chooseStep(new Error(message), { sheet }));
     const { image_bytes: most } = session.me.limits;
+    clearWaitingToast(); // it was about the last file
     if (file.type && !/^image\/|^application\/pdf$/.test(file.type)) {
       refuse("That file is not a photo or a PDF. Choose one of those.");
       return;
