@@ -5,7 +5,7 @@ from .hand import Hand, HandStore
 from .learn import learn_photo, learn_sheet, learn_strokes
 from .render import RenderOptions, export_file, preview_png
 
-__version__ = "0.4.0.dev0"
+__version__ = "0.4.0"
 
 __all__ = [
     "Hand", "HandStore", "HandwritingError", "RenderOptions", "export_file",

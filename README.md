@@ -22,13 +22,20 @@ handwrite studio --open
 That opens the studio in your browser. Start a handwriting, teach it, and write. Use `handwrite studio --lan` instead to
 reach it from a phone or tablet on the same network: the studio shows a code to scan, which works once.
 
+![The studio's writing screen: a letter typed on the left, and the same letter in joined handwriting on a page on the right](docs/images/studio-write.png)
+
 ## Teaching it a handwriting
 
 A handwriting is one person writing one way, so your print, your cursive and your left hand are three of them, and a
-friend's is a fourth. Keep as many as you like. There are three ways to teach one, and you can mix them:
+friend's is a fourth. Keep as many as you like.
+
+![A list of four handwritings, each with a few words written in it: Kate, Annie, Seth's left hand and Mary Louise](docs/images/studio-hands.png)
+
+There are three ways to teach one, and you can mix them:
 
 - **Photograph something already written.** A letter or a page of notes works. The program has to know what the page
-  says, so you type the text or, on a Mac, correct the first guess it makes. Line breaks don't matter.
+  says, so you type the text or, on a Mac, correct the first guess it makes. Line breaks don't matter, and neither does
+  which way up the photo is. With nothing to hand, copy the short text it offers, which has every letter and capital.
 - **Write on the screen** with a finger, a stylus or a mouse. It asks for words that contain what it hasn't seen yet, and
   the first twenty cover every lowercase letter.
 - **Print the practice sheet,** fill it in and photograph it. Nothing needs typing, because it knows what the sheet says.
@@ -43,15 +50,15 @@ letter and more real joins to reuse, so the writing gets better as you add them.
 | --- | --- |
 | 134 people who print, writing on a tablet | 97% of letters matched to the right ink |
 | 10 people who join their letters, writing on a tablet | 89% |
-| 14 real pages by 10 people, from 1865 to a few years ago | 92% of words found and learned |
-| Apple's text reader looking at those pages | reads 68% of the words |
-| Apple's text reader looking at new text in the same handwritings | reads 74% of the words |
+| 14 real pages by 10 people, from 1865 to a few years ago | 93% of words found and learned |
+| Apple's text reader looking at those pages | reads 67% of the words |
+| Apple's text reader looking at new, everyday text in the same handwritings | reads 75% of the words |
 
 And where it falls short:
 
 - It knows the English alphabet, digits and common punctuation. Anything else comes out in the built-in font.
-- Letters it hasn't seen are borrowed from that font too. One page rarely has every capital, so expect a few of those
-  until you've added more.
+- Letters it hasn't seen are borrowed from that font too, and the page says which. Ordinary writing rarely has every
+  capital, so expect a few of those until you've added more.
 - Where the loops of one line tangle with the next, it leaves out words it can't separate.
 - It can only suggest what a photo says on a Mac. Elsewhere you type the text.
 
@@ -96,6 +103,9 @@ The code and the letter network are under the [MIT license](LICENSE). The networ
 from letters in NIST Special Database 19, which is in the public domain. The built-in font is Shadows Into Light by
 Kimberly Geswein, under the [SIL Open Font License](handwriting_generator/fonts/OFL.txt).
 
-The letter in the picture is from Kate V. Hunter to Alice Mary Longfellow, 26 December 1893. It belongs to the National
-Park Service, Longfellow House-Washington's Headquarters, and is in the public domain
+The handwritings in the pictures come from letters in the public domain or with no known restrictions. The first is from
+Kate V. Hunter to Alice Mary Longfellow, 26 December 1893, held by the National Park Service, Longfellow
+House-Washington's Headquarters
 ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Kate_V._Hunter_to_Alice_Mary_Longfellow,_26_December_1893_(6064e7e3-2416-4965-9cf6-02ba9bbacdca).jpg)).
+Annie R. Dawson's and Mary Louise Williamson's are from the same collection. Seth Sutherland wrote his in 1865 for a
+left-handed penmanship contest, now in the Library of Congress.

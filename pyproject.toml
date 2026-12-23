@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "handwriting-generator"
-version = "0.4.0.dev0"
+version = "0.4.0"
 description = "Learn someone's handwriting, print or cursive, from a photo or an on-screen canvas, and write new text in it."
 readme = "README.md"
 requires-python = ">=3.10"

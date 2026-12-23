@@ -1,5 +1,26 @@
 # Worklog
 
+## 2026-12-23: 0.4.0, joined writing, many handwritings, accounts
+
+- **Goal:** learn a person's real handwriting, cursive included; keep several handwritings (print, cursive, left hand,
+  other people); serve several people without mixing their things; be good enough to hand to someone.
+- **Why a rewrite:** 0.3 learned none of 21 test words from cursive, and filed print letters under the wrong names while
+  its 65 tests passed. It cut letters at gaps. The new engine lines the ink up with the text (see NOTES.md).
+- **Built:** the letter network and its training tools; matching, splitting and splicing; one folder per handwriting with
+  whole words in it; the practice sheet; the studio (`studio/`) with accounts, invitations, device links, limits, worker
+  processes and a new web page; the command line; deployment files.
+- **Reviewed by three separate reviewers after the first complete version:**
+  - Security: no way found into another account. One slow request was fixed by the reviewer, and turns between accounts,
+    storage counting and leftovers after it.
+  - Engine: splits were being nudged across whole stems, text covering part of a page wasn't found, phone punctuation
+    wasn't recognised, and more. All fixed.
+  - Five simulated first-time users: what stopped or misled them on the pages was fixed. Of their 11 findings about the
+    engine and server, 10 are fixed; words missed on pages with tangled lines are fewer but still there.
+- **Checks on the final version:** see the end of this entry for counts. Accuracy is in NOTES.md.
+- **Not checked:** real phones, tablets, pencils, cameras and printers; Windows; a public server behind HTTPS.
+- **Next:** try it with a real pen and a real phone. Then decide where to host it, if anywhere. NOTES.md lists what would
+  improve it most.
+
 ## 2026-12-22 — v0.3.0: Coarticulation Engine, Natural Passage & Photo Ingest, Print PDFs, and Web Studio
 
 - **Goal:** Eliminate tedious single-box handwriting capture, implement authentic neighbor-conditioned letter coarticulation and connected multi-letter ligatures, support freeform handwriting photo ingestion and 300-DPI print PDFs, and ship a local interactive Web Studio.
@@ -24,5 +45,5 @@ Goal: run CI on the local Mac Studio with a simple hosted rollback.
 Changed only runner selection; original triggers, job names and test/build steps remain.
 Same-repository revisions use the dedicated serial Studio runner; public fork PRs retain free hosted Ubuntu validation.
 Set repository variable `STUDIO_CI_UBUNTU_LATEST` to the JSON string `"ubuntu-latest"` to restore hosted execution.
-Structural YAML comparison passed. Actual migration run is queued for local validation; final receipts and controller instructions are in `smolkapps/new-app-publisher-agent/tools/studio-ci/`.
+Structural YAML comparison passed. Actual migration run is queued for local validation; final receipts and controller instructions are kept with the private CI setup.
 Next: inspect the actual CI result; retain existing failures separately from runtime setup failures.

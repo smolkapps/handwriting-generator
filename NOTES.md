@@ -62,14 +62,16 @@ Nothing here was used to tune or train on, except that the prices in `compose.py
 | --- | --- |
 | 24 font families the network never saw, size and slant unknown | cursive 98.9% of letters placed right, print 100% |
 | 163 real people writing on a tablet (BRUSH) | cursive 89% (10 people), mixed 93% (19), print 97% (134) |
-| 14 real pages, 10 writers, 1865 to recent | 92% of 1,321 words found, 74% good enough to use without asking |
-| Apple's reader on those pages, and on new text in the same hands | 68% and 74% of words |
+| 14 real pages, 10 writers, 1865 to recent | 93% of 1,321 words found, 75% good enough to use without asking |
+| Apple's reader on those pages, and on new text in the same hands | 67% and 75% of words |
 
 The last row is the most useful one. It needs no opinion from this program, and it caught real faults: lines set too
-close for people with tall loops, and commas filed as the end of the letter before.
+close for people with tall loops, and commas filed as the end of the letter before. The new text is easier than the
+letters (everyday words, clean paper), so 75% doesn't mean it writes better than they did. It means a reader loses
+nothing to the splicing.
 
-Learning a page takes 2 to 6 seconds on an M5 Max and about 10 on a 2018 desktop processor. A page preview takes 0.3
-seconds, and 20,000 characters about 3.
+Learning a page takes 2 to 7 seconds on an M5 Max and about 10 on a 2018 desktop processor. A page preview takes 0.3
+seconds, or 0.7 in a hand with 2,000 words, and 20,000 characters about 3.
 
 ## Decisions, and why
 
@@ -112,5 +114,7 @@ chosen because it scored better there.
    the gap between fonts (99%) and people (89%) is where it is. Pages that users agree to share, once corrected, would be
    the best source there is.
 2. Loops where two lines cross. Each goes back to its own line now, but a crossing still costs one of them a piece.
-3. Accented letters. The storage and the search don't mind them; the network and the prompts only know English.
-4. Suggesting the text of a photo on Linux and Windows. A bigger recogniser would do, at a few hundred megabytes.
+3. The direction of a stroke where one letter meets the next. It's measured over a very short stretch, so it is often
+   20 or 30 degrees out, and the occasional join bends. Longer stretches were steadier but picked up the letters.
+4. Accented letters. The storage and the search don't mind them; the network and the prompts only know English.
+5. Suggesting the text of a photo on Linux and Windows. A bigger recogniser would do, at a few hundred megabytes.
