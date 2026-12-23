@@ -102,10 +102,15 @@ def entry(text: str, style: str = "cursive", **kw) -> dict:
 
 
 def page(lines, style: str = "cursive", *, x_height: float = 34.0, **kw) -> Image.Image:
-    """The same writing as a scanned page: dark ink on off-white paper."""
+    """The same writing as a scanned page."""
     pitch, strokes = 3.6 * x_height, []
     for i, line in enumerate(lines):
         strokes += write(line, style, x_height=x_height, baseline=pitch * (i + 1), left=2.0 * x_height, seed=i, **kw)
+    return scan(strokes, x_height)
+
+
+def scan(strokes, x_height: float) -> Image.Image:
+    """Dark ink on off-white paper."""
     ink, _, _ = _draw_strokes({"strokes": strokes, "x_height": x_height, "baseline": 0.0, "pen": 0.12 * x_height})
     paper = np.full((ink.shape[0] + 160, ink.shape[1] + 160), 247.0)
     paper[80:-80, 80:-80] -= 215.0 * ink
@@ -113,9 +118,13 @@ def page(lines, style: str = "cursive", *, x_height: float = 34.0, **kw) -> Imag
 
 
 def photo(lines, style: str = "cursive", fmt: str = "PNG", **kw) -> bytes:
+    return saved(page(lines, style, **kw), fmt)
+
+
+def saved(image: Image.Image, fmt: str = "PNG") -> bytes:
     buf = io.BytesIO()
-    page(lines, style, **kw).save(buf, format=fmt)
+    image.save(buf, format=fmt)
     return buf.getvalue()
 
 
-__all__: Tuple[str, ...] = ("PANGRAMS", "entry", "page", "photo", "splits", "write")
+__all__: Tuple[str, ...] = ("PANGRAMS", "entry", "page", "photo", "saved", "scan", "splits", "write")

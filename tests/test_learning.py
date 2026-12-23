@@ -144,6 +144,46 @@ def test_tails_and_dots_go_with_their_own_letter(hand):
     assert (dot == 2).any(), "the dot belongs to the i"
 
 
+def _with_commas(words, gap, drop, x_height=34.0):
+    """Joined words, each with its comma ``gap`` x-heights after its last stroke ends,
+    and ``drop`` lower than usual."""
+    strokes, left, base = [], 2 * x_height, 3.6 * x_height
+    for i, word in enumerate(words):
+        if i % 4 == 0:
+            left, base = 2 * x_height, base + (3.6 * x_height if i else 0)
+        letters = pens.write(word, x_height=x_height, baseline=base, left=left, seed=i)
+        end = max(x for s in letters for x, *_ in s) + gap * x_height
+        comma = pens.write(",", x_height=x_height, baseline=base + drop * x_height, left=0, seed=i)
+        shift = end - min(x for s in comma for x, *_ in s)
+        strokes += letters + [[[x + shift, *rest] for x, *rest in s] for s in comma]
+        left = max(end + 0.2 * x_height, end - gap * x_height) + 1.6 * x_height
+    return pens.saved(pens.scan(strokes, x_height))
+
+
+@pytest.mark.parametrize("gap,drop", [(-0.45, 0.3), (0.1, 0.0), (1.0, 0.0)])
+def test_a_comma_is_a_comma_and_not_the_end_of_the_letter_before(hand, gap, drop):
+    """Tucked under the last stroke, or standing well clear of it, commas were filed
+    as the tail of the word's last letter and came out invisible in new text."""
+    from handwriting_generator.split import owners
+
+    words = "there gone while lazy home made time quite".split()
+    report = learn_photo(hand, _with_commas(words, gap, drop), " ".join(w + "," for w in words))
+    assert [w.text for w in report.added] == [w + "," for w in words]
+    for w in report.added:
+        owner = owners(hand.ink(w) / 255.0, w.text, w.cuts, w.baseline, w.x_height, w.slant)
+        rows = np.nonzero((owner == len(w.text) - 1).any(1))[0]
+        assert w.baseline - rows[0] < 0.4 * w.x_height, f"the comma in {w.text} reaches up into the word"
+        assert rows[-1] - w.baseline > 0.05 * w.x_height, f"the comma in {w.text} hangs in the air"
+        assert len(w.joins[-1]) == 1, "nobody joins a comma"
+
+
+def test_a_comma_nobody_wrote_is_not_learned(hand):
+    text = ALL.replace("fox", "fox,").replace("queen", "queen,")
+    report = learn_photo(hand, pens.photo(pens.PANGRAMS), text)
+    assert {"fox", "queen"} <= {w.text for w in report.added}
+    assert hand.coverage()[","] == 0
+
+
 @pytest.mark.parametrize("bad,problem", [
     (np.full((400, 600), 250, np.uint8), "No writing"),
     (np.full((400, 600), 3, np.uint8), "No writing"),

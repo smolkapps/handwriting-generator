@@ -49,7 +49,54 @@ def owners(
     if bottom < h:
         _claim(out, mask, bottom, h, bottom - 1, text, centres, baseline, x_height, lean, above=False)
     _return_fragments(out, n)
+    for i, ch in enumerate(text):
+        if not ch.isalnum() and ch != "\0":
+            _set_apart(out, ink, i, x_height)
     return out
+
+
+def _set_apart(out: np.ndarray, ink: np.ndarray, mark: int, x_height: float) -> None:
+    """Punctuation is made with the pen lifted, so a mark owns whole specks of ink.
+
+    The last stroke of a word often hangs over the comma after it. No split can
+    part them, but only one of the two is connected to the word.
+    """
+    cols = np.nonzero((out == mark).any(0))[0]
+    if not len(cols):
+        return
+    margin = int(2 * x_height)
+    window = (slice(None), slice(max(0, cols[0] - margin), cols[-1] + margin))
+    here = out[window]
+    cell = here == mark
+    for least in (0.35, 0.6):  # the second try sees past a trace of ruling between them
+        solid = ink[window] > least
+        specks, count = ndi.label(solid, _EIGHT)
+        inside = np.bincount(specks[cell], minlength=count + 1)
+        inside[0] = 0
+        share = inside / np.bincount(specks.ravel(), minlength=count + 1)
+        # One tucked right under a tail has only a sliver of its own column.
+        small = np.array([False] + [max(b.stop - b.start for b in box) < 0.75 * x_height
+                                    for box in ndi.find_objects(specks)])
+        whole = (share > 0.5) | (small & (share > 0.1))
+        if whole.any():
+            break
+    else:
+        return  # it runs into a letter after all; the split is the best guess
+    for k in np.nonzero(inside)[0]:
+        speck = specks == k
+        if whole[k]:
+            here[speck] = mark
+        else:
+            here[speck & cell] = np.bincount(here[speck & ~cell]).argmax()
+    # Its soft edge stays with it, except where that would bridge to the letter.
+    edge = ndi.binary_dilation(whole[specks], _EIGHT)
+    letters = ndi.binary_dilation((here != mark) & (here != NOBODY), _EIGHT)
+    here[cell & ~solid & (letters | ~edge)] = NOBODY
+
+
+def touches(owner: np.ndarray, i: int, j: int) -> bool:
+    """Whether two letters' ink is connected."""
+    return bool((ndi.binary_dilation(owner == i, _EIGHT) & (owner == j)).any())
 
 
 def _roots(piece: np.ndarray, rooted, allowed: np.ndarray, box, inner: int) -> np.ndarray:
@@ -338,4 +385,4 @@ def _runs(on: np.ndarray):
     return list(zip(np.nonzero(edge == 1)[0], np.nonzero(edge == -1)[0]))
 
 
-__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "settle_cuts", "shape"]
+__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "settle_cuts", "shape", "touches"]

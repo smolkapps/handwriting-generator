@@ -119,8 +119,11 @@ class Scribe:
         self._odd = np.zeros(n)
         for ids in self._by_char.values():
             self._odd[ids] = _oddness([self._shape(s) for s in ids])
-        tall = [self._shape(s)[1] for c in "bdhkl" + _CAPITALS for s in self._by_char.get(c, ()) if self._shape(s)]
-        self.tall = float(np.clip(np.median(tall), 1.3, 3.0)) if len(tall) >= 3 else 1.75
+        # How far this person reaches above and below the line, which decides how much
+        # room their lines need.
+        self.tall = self._reach("bdhkl" + _CAPITALS, 1, 1.75)
+        self.deep = -self._reach("gjpqy", 2, -1.0)
+        self.room = 0.95 * (self.tall + self.deep)
         self._met = dict(met)
         self._tired = np.zeros(n)
         self.pen = float(np.median([w.pen for w in self.words])) if self.words else 0.13
@@ -133,6 +136,12 @@ class Scribe:
     def _shape(self, s: int) -> List[float]:
         shapes = self.words[self._word[s]].shapes
         return shapes[self._at[s]] if shapes else []
+
+    def _reach(self, letters: str, which: int, usual: float) -> float:
+        """Median top (1) or bottom (2) of some letters; ``usual`` until a few are known."""
+        seen = [self._shape(s)[which] for c in letters for s in self._by_char.get(c, ()) if self._shape(s)]
+        return float(np.clip(np.median(seen), min(0.7 * usual, 2.2 * usual), max(0.7 * usual, 2.2 * usual))
+                     if len(seen) >= 3 else usual)
 
     def knows(self, ch: str) -> bool:
         return ch in self._by_char

@@ -113,12 +113,18 @@ def specimen_png(hand: Hand, text: str, height: int = 64, ink: str = "#000000") 
     scribe = scribe_for(hand)
     colour, height = _colour(ink), int(min(max(height, 16), 400))
     line = _one_line(scribe, text[:120])
-    scale = height / 4.1
+    above, below = _headroom(scribe)
+    scale = height / (above + below)
     width = int(min(6000, max(8, math.ceil(_line_end(line) * scale) + 0.5 * scale)))
     ink_map = np.zeros((height, width), np.float32)
     for spot in line:
-        _draw_word(ink_map, scribe, spot, 0.2 * scale, 2.55 * scale, scale, 0.0, np.random.default_rng(1))
+        _draw_word(ink_map, scribe, spot, 0.2 * scale, above * scale, scale, 0.0, np.random.default_rng(1))
     return _png(_tinted(ink_map, colour), PREVIEW_DPI)
+
+
+def _headroom(scribe: Scribe) -> Tuple[float, float]:
+    """Room above and below the baseline that shows this hand's loops and tails whole."""
+    return max(2.55, 1.25 * scribe.tall), max(1.55, 1.25 * scribe.deep)
 
 
 def letter_png(hand: Hand, word_id: str, index: int) -> bytes:
@@ -126,11 +132,13 @@ def letter_png(hand: Hand, word_id: str, index: int) -> bytes:
     word = hand.word(word_id)
     if not 0 <= index < len(word.text):
         raise HandwritingError("That letter isn't in this word.")
-    ink = scribe_for(hand).lift(Piece(word, index, index + 1))
+    scribe = scribe_for(hand)
+    ink = scribe.lift(Piece(word, index, index + 1))
     rows, cols = np.nonzero(ink.max(1) > 0.1)[0], np.nonzero(ink.max(0) > 0.1)[0]
     if len(rows) and len(cols):
         # Same height for every letter, so a grid of them lines up on the baseline.
-        top, bottom = int(word.baseline - 2.4 * word.x_height), int(word.baseline + 1.3 * word.x_height)
+        above, below = _headroom(scribe)
+        top, bottom = int(word.baseline - above * word.x_height), int(word.baseline + below * word.x_height)
         ink = np.pad(ink, ((max(0, -top), max(0, bottom - ink.shape[0])), (0, 0)))
         ink = ink[max(0, top): max(0, top) + bottom - top, max(0, cols[0] - 2): cols[-1] + 3]
     return _png(_tinted(ink, (0, 0, 0)), PREVIEW_DPI)
@@ -142,7 +150,8 @@ def letter_png(hand: Hand, word_id: str, index: int) -> bytes:
 def _lay_out(scribe: Scribe, text: str, o: RenderOptions) -> List[_Sheet]:
     rng = np.random.default_rng(o.seed)
     auto = o.page == "auto"
-    x_mm = _X_MM * o.size
+    # Someone with tall loops writes smaller letters to fit the same lines.
+    x_mm = min(_X_MM, _PITCH_MM / scribe.room) * o.size
     pitch = _PITCH_MM * o.size * o.line_spacing
     if o.paper == "grid":
         pitch = _GRID_MM * max(1, round(pitch / _GRID_MM))
@@ -154,7 +163,7 @@ def _lay_out(scribe: Scribe, text: str, o: RenderOptions) -> List[_Sheet]:
         margin *= o.margin
     column = max(8.0, (width - 2 * margin) / x_mm)
     lines = _break_lines(scribe, text, column, o.variation, rng)
-    first = margin + 2.2 * x_mm
+    first = margin + max(2.2, 1.1 * scribe.tall) * x_mm
     if o.paper == "grid":
         first = _GRID_MM * math.ceil(first / _GRID_MM)
     if auto:

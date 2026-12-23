@@ -16,7 +16,7 @@ from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
-from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, settle_cuts, shape
+from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, settle_cuts, shape, touches
 
 _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
@@ -270,6 +270,15 @@ def _file_line(
         return []
     owner = owners(ink, text, cuts, base, size, tilt)
     drop_crumbs(owner, text, base, size)
+    for k, f in enumerate(matches):
+        # A full stop with no ink of its own wasn't written, or can't be told from
+        # the end of the last letter. Learn the word without it.
+        last = first[k] + len(f.text) - 1
+        if len(f.text) > 1 and not f.text[-1].isalnum() and (
+                not (owner == last).any() or touches(owner, last, last - 1)):
+            owner[owner == last] = last - 1
+            matches[k] = replace(f, text=f.text[:-1], cuts=np.delete(f.cuts, -2), scores=f.scores[:-1])
+            del spans[k][-2]
     made: List[Tuple[int, NewWord]] = []
     edges = []
     for k, (f, span) in enumerate(zip(matches, spans)):

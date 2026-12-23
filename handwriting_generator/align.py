@@ -93,7 +93,9 @@ def align(
     mass = np.interp(xs, np.arange(view.shape[1] + 1), np.concatenate([[0.0], np.cumsum(ink)])) / UNIT
     letter_cost = _letter_costs(model, looks, {c for w in words for c in w})
     split_mid, split_end = split[b], 0.35 * split[b]
-    gap_a, gap_b, gap_cost, gap_starts = _gaps(xs, mass)
+    gap_a, gap_b, gap_ink, gap_width, gap_starts = _gaps(xs, mass)
+    gap_cost = 6.0 * gap_ink + 2.2 * np.maximum(0.0, 0.55 - gap_width) / 0.55
+    lift_cost = 6.0 * gap_ink + 0.3 * gap_width
 
     n = len(xs)
     total_letters = sum(len(w) + 0.6 for w in words)
@@ -103,7 +105,7 @@ def align(
     best = SKIP_INK * mass
     # How each best way got there, to be followed back from the end.
     before: List[np.ndarray] = []
-    inside: List[List[np.ndarray]] = []
+    inside: List[List[Tuple[np.ndarray, Optional[np.ndarray]]]] = []
     absent: List[np.ndarray] = []
     spaced: List[np.ndarray] = []
     for k, word in enumerate(words):
@@ -130,9 +132,13 @@ def align(
             window = (int(np.searchsorted(mass, pace - reach)), int(np.searchsorted(mass, pace + reach, "right")))
             done += len(word) + 0.6
         for i, ch in enumerate(word):
+            lift = None
+            if i and not (ch.isalnum() and word[i - 1].isalnum()):
+                # A comma may stand well clear of its word.
+                cur, lift = _step(cur, gap_a, gap_b, lift_cost, gap_starts, n)
             cost = letter_cost[ch] + (split_mid if i + 1 < len(word) else split_end)
             cur, back = _step(cur, a, b, cost, starts, n, window)
-            steps.append(back)
+            steps.append((back, lift))
         skipped = entry + SKIP_LETTER * len(word) + 1.0
         absent.append(skipped < cur)
         inside.append(steps)
@@ -148,13 +154,16 @@ def align(
         if absent[k][j]:
             j = int(before[k][j])
         else:
-            path = [j]
-            for i in range(len(word) - 1, -1, -1):
-                j = int(steps[i][j])
-                path.append(j)
-            path.reverse()
-            cuts = xs[path].astype(np.float64)
-            scores = model.likeness(reading.pieces(cuts[:-1], cuts[1:]), word)
+            begins, ends = [], []
+            for back, lift in reversed(steps):
+                ends.append(j)
+                j = int(back[j])
+                begins.append(j)
+                if lift is not None:
+                    j = int(lift[j])
+            begin, end = xs[begins[::-1]].astype(np.float64), xs[ends[::-1]].astype(np.float64)
+            cuts = np.r_[begin[0], 0.5 * (end[:-1] + begin[1:]), end[-1]]
+            scores = model.likeness(reading.pieces(begin, end), word)
             found[k] = Match(word, k, cuts, scores, reading.cuts(cuts[1:-1]) if len(word) > 1 else np.zeros(0),
                              float(-np.log(np.maximum(scores, 1e-6)).mean()))
             j = int(before[k][j])
@@ -347,19 +356,19 @@ def _pieces(xs: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _gaps(xs: np.ndarray, mass: np.ndarray):
-    """Stretches that could be a space: little or no ink, and not hair-thin."""
-    a, b, cost, starts = [], [], [], np.zeros(len(xs) + 1, np.int64)
+    """Stretches with little or no ink, with the ink in each and its width."""
+    a, b, inks, widths, starts = [], [], [], [], np.zeros(len(xs) + 1, np.int64)
     for j in range(len(xs)):
         k = np.arange(max(0, j - 14), j + 1)
         ink = mass[j] - mass[k]
         wide = (xs[j] - xs[k]) / UNIT
         ok = ink < 0.45
-        k, ink, wide = k[ok], ink[ok], wide[ok]
-        a.append(k)
-        b.append(np.full(len(k), j))
-        cost.append(6.0 * ink + 2.2 * np.maximum(0.0, 0.55 - wide) / 0.55)
-        starts[j + 1] = starts[j] + len(k)
-    return np.concatenate(a), np.concatenate(b), np.concatenate(cost), starts
+        a.append(k[ok])
+        b.append(np.full(len(a[-1]), j))
+        inks.append(ink[ok])
+        widths.append(wide[ok])
+        starts[j + 1] = starts[j] + len(a[-1])
+    return np.concatenate(a), np.concatenate(b), np.concatenate(inks), np.concatenate(widths), starts
 
 
 def _letter_costs(model: LetterModel, looks: np.ndarray, chars):
