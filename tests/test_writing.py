@@ -211,3 +211,51 @@ def test_a_page_long_word_is_not_written_over_and_over(monkeypatch):
     assert sum(drawn) == 3004, "every letter is still there"
     assert drawn[0] == 4 and min(drawn[1:-1]) > 0.8 * max(drawn), "and every line is full"
     assert sum(letters) < 4 * 3004
+
+
+def test_letters_that_may_be_split_wrongly_are_a_last_resort(tmp_path):
+    """One bad split used to turn up in new words as often as the good ones."""
+    from dataclasses import replace
+
+    from handwriting_generator import learn_strokes
+
+    hand = HandStore(tmp_path).create("Two of each")
+    learn_strokes(hand, [pens.entry("cat"), pens.entry("cat", seed=5)])
+    good, bad = hand.words
+    hand.replace_word(replace(bad, scores=[0.02, 0.9, 0.9]))
+    used = [p.word.id for seed in range(40)
+            for p in Scribe(hand).write("cot", np.random.default_rng(seed)).pieces if p.word.text == "cat" and p.start == 0]
+    assert len(used) == 40 and used.count(bad.id) <= 4
+    hand.remove_word(good.id)
+    assert Scribe(hand).write("cot", np.random.default_rng(1)).pieces[0].word.id == bad.id
+
+
+def test_tall_loops_get_smaller_letters_instead_of_running_into_the_next_line(tmp_path):
+    from handwriting_generator import render
+
+    hand = HandStore(tmp_path).create("Loops")
+    learn_photo(hand, pens.photo(pens.PANGRAMS), " ".join(pens.PANGRAMS))
+    scribe, text = Scribe(hand), "hello lovely fly\nhello lovely fly"
+    plain = render._lay_out(scribe, text, RenderOptions(seed=1))[0]
+    pitch = plain.baselines[1] - plain.baselines[0]
+    assert (scribe.tall + scribe.deep) * plain.x_mm < 1.1 * pitch
+    scribe.tall, scribe.deep, scribe.room = 3.0, 2.1, 0.95 * 5.1
+    loopy = render._lay_out(scribe, text, RenderOptions(seed=1))[0]
+    assert loopy.baselines[1] - loopy.baselines[0] == pitch, "ruled paper stays as it is"
+    assert (scribe.tall + scribe.deep) * loopy.x_mm < 1.1 * pitch
+    assert loopy.x_mm < 0.75 * plain.x_mm
+
+
+def test_a_borrowed_letter_sits_beside_its_neighbours_not_on_them(tmp_path):
+    """The built-in font stands in for letters not learned yet. In joined writing it was
+    pushed half a letter into the next one."""
+    hand = HandStore(tmp_path).create("No v yet")
+    learn_photo(hand, pens.photo(["the quick brown fox jumps"]), "the quick brown fox jumps")
+    scribe = Scribe(hand)
+    assert not scribe.knows("v")
+    for seed in range(8):
+        pieces = scribe.write("over", np.random.default_rng(seed), 0.0).pieces
+        for one, two in zip(pieces, pieces[1:]):
+            if "font" in (one.word.source, two.word.source):
+                apart = (scribe.outline(two)[0] + two.x) - (scribe.outline(one)[1] + one.x)
+                assert np.nanmin(np.where(np.isfinite(apart), apart, np.nan)) > -0.08

@@ -30,8 +30,9 @@ from .hand import Hand, Word
 from .ink import pen_width
 from .split import BODY, NOBODY, PROFILE_ROWS, PROFILE_TOP, body, clearance, owners, profile
 
-HOP = 0.55  # price of leaving a written word mid-way
-TIRED = 1.7  # price of a letter used just now, fading over the next line or so
+HOP = 0.7  # price of leaving a written word mid-way
+TIRED = 1.3  # price of a letter used just now, fading over the next line or so
+DOUBTFUL = 0.15  # letters less recognisable than this may be split wrongly
 MOST = 72  # samples of one letter worth weighing at a time
 BLEND = 0.55  # how far from a join its height may be eased into its neighbour
 
@@ -219,7 +220,8 @@ class Scribe:
 
     def _fit(self, ids: np.ndarray, before: str, after: str) -> np.ndarray:
         """How badly each sample suits this spot, before considering its neighbours."""
-        return (0.8 * (1.0 - self._score[ids]) + self._odd[ids] + TIRED * self._tired[ids]
+        doubt = np.maximum(0.0, 1.0 - self._score[ids] / DOUBTFUL)
+        return (0.8 * (1.0 - self._score[ids]) + 1.8 * doubt + self._odd[ids] + TIRED * self._tired[ids]
                 + _strangeness(self._before[ids], before, leaving=True)
                 + _strangeness(self._after[ids], after, leaving=False)
                 + 2.5 * np.abs(np.log(np.maximum(self._pen[ids], 0.02) / max(self.pen, 0.02))))
@@ -246,27 +248,31 @@ class Scribe:
         for prev, piece in zip([None, *pieces], pieces):
             if prev is None:
                 continue
-            x = prev.x + prev.width
-            out = prev.word.joins[prev.stop - 1] if prev.stop < len(prev.word.text) and prev.word.joins else None
-            into = piece.word.joins[piece.start - 1] if piece.start > 0 and piece.word.joins else None
-            joined_out, joined_in = out is not None and len(out) == 3, into is not None and len(into) == 3
-            if joined_out and joined_in:
-                slide, rest = _slide(np.array(out[0]), np.array(out[1]), np.array(into[0]), np.array(into[1]))
+            a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
+            right, left = self.outline(prev)[1], self.outline(piece)[0]
+            out = prev.word.joins[prev.stop - 1] if prev.stop < len(prev.word.text) and prev.word.joins else []
+            into = piece.word.joins[piece.start - 1] if piece.start > 0 and piece.word.joins else []
+            borrowed = _FONT in (prev.word.source, piece.word.source)
+            if (len(out) == len(into) == 3) or (not borrowed and self.join_chance(a, b) > 0.5):
+                # Strokes that ended in the air are joined at their tips.
+                leave = (prev.width, *out) if len(out) == 3 else (*_tip(right, 1), self.pen)
+                enter = (0.0, *into) if len(into) == 3 else (*_tip(left, -1), self.pen)
+                slide, rest = _slide(*(np.array(v) for v in (*leave[1:3], *enter[1:3])))
                 prev.ease_right, piece.ease_left = 0.5 * float(rest), -0.5 * float(rest)
-                piece.x = x + float(slide)
+                meet = prev.x + leave[0]
+                piece.x = meet + float(slide) - enter[0]
                 piece.bridge = (
-                    x, out[0] + prev.ease_right, out[1], piece.x, into[0] + piece.ease_left, into[1],
-                    0.5 * (min(out[2], 1.6 * self.pen) + min(into[2], 1.6 * self.pen)),
+                    meet, leave[1] + prev.ease_right, leave[2],
+                    piece.x + enter[0], enter[1] + piece.ease_left, enter[2],
+                    0.5 * (min(leave[3], 1.6 * self.pen) + min(enter[3], 1.6 * self.pen)),
                 )
                 continue
-            a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
-            right, left = self.outline(prev)[1] - prev.width, self.outline(piece)[0]
-            if self.words and self.join_chance(a, b) > 0.5:
-                height = out[0] if joined_out else into[0] if joined_in else None
-                piece.x = x + _run_into(right, left, height)
-            else:
-                gap = self._gap(a, b) + 0.05 * variation * float(rng.normal())
-                piece.x = x + gap - clearance(right, left)
+            gap = self._gap(a, b)
+            if borrowed and self.join_chance(a, b) > 0.5:
+                # With no joining stroke to run into, a borrowed letter just touches, once
+                # its strokes are as thick as this person's.
+                gap = sum(max(0.0, min(0.12, 0.5 * (self.pen - p.word.pen))) for p in (prev, piece))
+            piece.x = prev.x + gap + 0.05 * variation * float(rng.normal()) - clearance(right, left)
         sides = [(left + p.x, right + p.x) for p in pieces for left, right in [self.outline(p)]]
         if not sides:
             nothing = np.full(PROFILE_ROWS, np.inf)
@@ -361,24 +367,18 @@ def _oddness(shapes: List[List[float]]) -> np.ndarray:
     return cost
 
 
-def _run_into(right: np.ndarray, left: np.ndarray, height: Optional[float]) -> float:
-    """Where a letter goes so the stroke before it runs into its ink.
-
-    For letters this person would join but which were never seen joined on this
-    side, such as one only written at the start of a word.
-    """
-    if height is None:  # the last stroke reaches furthest right at its tip
-        row = BODY.start + int(np.argmax(right[BODY]))
-    else:
-        row = int((PROFILE_TOP - height) * 10)
-    band = slice(max(0, row - 3), row + 4)
-    # Meet at one height: a tip level with bare paper would only look close.
-    reach = ndi.maximum_filter1d(right, 3)[band] - left[band]
-    reach = reach[np.isfinite(reach)]
-    least = -clearance(right, left, BODY)
-    if not len(reach):
-        return least - 0.06
-    return float(max(reach.max() - 0.1, least - 0.45))
+def _tip(edge: np.ndarray, side: int) -> Tuple[float, float, float]:
+    """``(x, height, slope)`` of the outermost ink on the right (1) or left (-1) of an
+    outline: where a stroke that isn't joined to anything ends or begins."""
+    rows = edge[BODY] if np.isfinite(edge[BODY]).any() else edge
+    top = PROFILE_TOP - 0.1 * (BODY.start if rows is not edge else 0)
+    far = np.where(np.isfinite(rows), side * rows, -np.inf)
+    k = int(np.argmax(far))
+    # A stroke leaves by rising to its tip, and a new one rises away from its own.
+    j = min(len(rows) - 1, k + 2) if side > 0 else max(0, k - 2)
+    run = side * (rows[k] - rows[j]) if np.isfinite(rows[j]) else 0.0
+    slope = 0.1 * abs(j - k) / run if run > 0.02 else 3.0
+    return float(rows[k]), top - 0.1 * (k + 0.5), float(np.clip(slope, 0.4, 3.0))
 
 
 def _slide(out_height, out_slope, in_height, in_slope):
