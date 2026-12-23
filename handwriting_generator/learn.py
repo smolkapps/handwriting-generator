@@ -16,7 +16,7 @@ from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
-from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, settle_cuts, shape, touches
+from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, shape, touches
 
 _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
@@ -128,15 +128,27 @@ def edit_word(
     ))
 
 
-_TYPED = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
-          "\u2026": "...", "\u00a0": " ", "\u2212": "-", "\u00b4": "'", "`": "'"}
+# What a pen writes for the characters that keyboards and word processors put in by themselves.
+_TYPED = str.maketrans({
+    **dict.fromkeys("\u2018\u2019\u00b4`", "'"), **dict.fromkeys("\u201c\u201d", '"'),
+    **dict.fromkeys("\u2010\u2011\u2013\u2014\u2212", "-"), "\u2026": "...",
+    "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl",
+    **dict.fromkeys("\r\x0b\x0c\x85\u2028\u2029", "\n"), **dict.fromkeys("\ufe0e\ufe0f"),
+})
+
+
+def plain_text(text: str) -> str:
+    """``text`` as a pen would write it: no smart quotes, and nothing invisible."""
+    text = unicodedata.normalize("NFC", text.replace("\r\n", "\n")).translate(_TYPED)
+    return "".join(
+        " " if c.isspace() and c not in "\n\t" else c
+        for c in text if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf")
+    )
 
 
 def clean_text(text: str) -> str:
-    """Undo smart quotes, dashes and accents that differ from what a pen writes."""
-    text = unicodedata.normalize("NFC", text)
-    text = "".join(_TYPED.get(c, c) for c in text)
-    return re.sub(r"[^\S\n]+", " ", "".join(c for c in text if c == "\n" or c == "\t" or ord(c) >= 32))
+    """:func:`plain_text` with every run of spaces and tabs made one space."""
+    return re.sub(r"[^\S\n]+", " ", plain_text(text))
 
 
 # -- pages ------------------------------------------------------------------------
@@ -213,7 +225,7 @@ def _spread_words(lines: Sequence[Tuple[View, Reading]], words: List[str]) -> Li
     blank = np.zeros((ROWS, gap), np.float32)
     page = np.concatenate([part for v, _ in lines for part in (v.image, blank)], 1)
     reading = Reading.joined([r for _, r in lines], gap)
-    found, _ = align(reading, page, words, band=0.16 if len(lines) > 3 else None)
+    found, _ = align(reading, page, words)
     edges = np.cumsum([v.image.shape[1] + gap for v, _ in lines])
     return [None if f is None else int(np.searchsorted(edges, 0.5 * (f.cuts[0] + f.cuts[-1]), "right"))
             for f in found]
@@ -252,7 +264,7 @@ def _file_line(
     if not matches:
         return []
     base, tilt = view.baseline, view.lean
-    spans = [settle_cuts(ink, view.to_source(f.cuts), base, size, tilt) for f in matches]
+    spans = [view.to_source(f.cuts).tolist() for f in matches]
     # Lay out every letter on the line, with a stand-in wherever ink belongs to no
     # word, so a neighbour's tail or a crossed-out word is never filed as a letter.
     text, cuts, first = "", [], []
@@ -358,9 +370,11 @@ def _draw_strokes(entry: Dict[str, Any]) -> Optional[Tuple[np.ndarray, float, fl
     points = np.concatenate(strokes)
     x0, y0 = points[:, 0].min(), points[:, 1].min()
     extent = max(np.ptp(points[:, 0]), np.ptp(points[:, 1]))
-    if extent < 0.08 * guide:
+    if extent < 0.08 * guide and entry.get("text") != ".":
         return None
     k = min(k, 3600.0 / (extent + guide))
+    if guide * k < 6.0:
+        return None  # a stroke flew so far off that the letters would be specks
     pad, fine = 8, 3
     w = int(np.ptp(points[:, 0]) * k) + 2 * pad + 1
     h = int(np.ptp(points[:, 1]) * k) + 2 * pad + 1
@@ -402,4 +416,4 @@ def learn_sheet(hand: Hand, image: bytes) -> LearnReport:
     return read_sheet(hand, image)
 
 
-__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes"]
+__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes", "plain_text"]

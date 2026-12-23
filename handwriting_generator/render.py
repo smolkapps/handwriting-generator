@@ -15,6 +15,7 @@ from scipy import ndimage as ndi
 from .compose import BLEND, Piece, Scribe, Written, scribe_for
 from .errors import HandwritingError, LimitReached
 from .hand import Hand
+from .learn import plain_text
 
 # Width, height and margin in millimetres.
 _SHEETS = {
@@ -190,7 +191,7 @@ def _break_lines(scribe: Scribe, text: str, column: float, variation: float, rng
     """Write word after word, starting a new line when one won't fit."""
     lines: List[List[_Spot]] = []
     most = max(8, int(2.5 * column))  # more letters than any line holds
-    for paragraph in text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ").split("\n"):
+    for paragraph in plain_text(text).replace("\t", "    ").split("\n"):
         indent = min(0.55 * (len(paragraph) - len(paragraph.lstrip(" "))), 0.5 * column)
         line: List[_Spot] = []
         state = _hand_at_rest(rng, variation)
@@ -207,7 +208,7 @@ def _break_lines(scribe: Scribe, text: str, column: float, variation: float, rng
                 line, indent, state = [], 0.0, _hand_at_rest(rng, variation)
                 x = -written.left
             if (rest or x + written.right > column) and len(text_word) > 1:
-                fit = len(text_word) * column / (written.right - written.left)
+                fit = len(text_word) * column / max(0.1, written.right - written.left)
                 keep = max(1, min(len(text_word) - 1, int(0.96 * fit)))  # it varies a little when rewritten
                 todo[:0] = [text_word[:keep], text_word[keep:] + rest]
                 most = min(most, int(1.3 * fit) + 4)

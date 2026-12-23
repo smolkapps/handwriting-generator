@@ -51,22 +51,24 @@ def owners(
     _return_fragments(out, n)
     for i, ch in enumerate(text):
         if not ch.isalnum() and ch != "\0":
-            _set_apart(out, ink, i, x_height)
+            _set_apart(out, ink, i, ch, (cuts[i], cuts[i + 1]), baseline, x_height, lean)
     return out
 
 
-def _set_apart(out: np.ndarray, ink: np.ndarray, mark: int, x_height: float) -> None:
+def _set_apart(
+    out: np.ndarray, ink: np.ndarray, mark: int, ch: str, span: Tuple[float, float],
+    baseline: float, x_height: float, lean: float,
+) -> None:
     """Punctuation is made with the pen lifted, so a mark owns whole specks of ink.
 
     The last stroke of a word often hangs over the comma after it. No split can
     part them, but only one of the two is connected to the word.
     """
-    cols = np.nonzero((out == mark).any(0))[0]
-    if not len(cols):
-        return
-    margin = int(2 * x_height)
-    window = (slice(None), slice(max(0, cols[0] - margin), cols[-1] + margin))
+    margin = (2.0 + 2.5 * abs(lean)) * x_height
+    window = (slice(None), slice(max(0, int(span[0] - margin)), max(0, int(min(span[1], out.shape[1]) + margin))))
     here = out[window]
+    if not here.size:
+        return
     cell = here == mark
     for least in (0.35, 0.6):  # the second try sees past a trace of ruling between them
         solid = ink[window] > least
@@ -74,24 +76,32 @@ def _set_apart(out: np.ndarray, ink: np.ndarray, mark: int, x_height: float) -> 
         inside = np.bincount(specks[cell], minlength=count + 1)
         inside[0] = 0
         share = inside / np.bincount(specks.ravel(), minlength=count + 1)
-        # One tucked right under a tail has only a sliver of its own column.
-        small = np.array([False] + [max(b.stop - b.start for b in box) < 0.75 * x_height
-                                    for box in ndi.find_objects(specks)])
+        boxes = ndi.find_objects(specks)
+        small = np.array([False] + [max(b.stop - b.start for b in box) < 0.75 * x_height for box in boxes])
         whole = (share > 0.5) | (small & (share > 0.1))
+        if not whole.any() and ch in ".,":
+            # Tucked under a tail, it can sit just outside its own narrow column.
+            for k in np.nonzero(small)[0]:
+                rows, cols = boxes[k - 1]
+                up = baseline - 0.5 * (rows.start + rows.stop)
+                x = window[1].start + 0.5 * (cols.start + cols.stop) - lean * up
+                whole[k] = up < 0.4 * x_height and max(span[0] - x, x - span[1]) < 0.4 * x_height
         if whole.any():
             break
     else:
         return  # it runs into a letter after all; the split is the best guess
-    for k in np.nonzero(inside)[0]:
+    for k in np.nonzero(whole | (inside > 0))[0]:
         speck = specks == k
         if whole[k]:
             here[speck] = mark
         else:
             here[speck & cell] = np.bincount(here[speck & ~cell]).argmax()
-    # Its soft edge stays with it, except where that would bridge to the letter.
-    edge = ndi.binary_dilation(whole[specks], _EIGHT)
-    letters = ndi.binary_dilation((here != mark) & (here != NOBODY), _EIGHT)
-    here[cell & ~solid & (letters | ~edge)] = NOBODY
+    # Its soft edge goes with it, except where that would bridge to a letter.
+    soft = (here != NOBODY) & ~solid
+    edge = soft & ndi.binary_dilation(whole[specks], _EIGHT)
+    letters = ndi.binary_dilation(solid & (here != mark), _EIGHT)
+    here[soft & cell] = NOBODY
+    here[edge] = np.where(letters[edge], NOBODY, mark)
 
 
 def touches(owner: np.ndarray, i: int, j: int) -> bool:
@@ -249,32 +259,6 @@ def shape(ink: np.ndarray, baseline: float, x_height: float, lean: float) -> Lis
             float((across.mean() - left) / wide), float(up.mean()), float(across.std()), float(up.std())]
 
 
-def settle_cuts(
-    ink: np.ndarray, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
-) -> List[float]:
-    """Nudge each split to the cleanest place nearby, usually mid-connector.
-
-    Cleanest means crossing one thin stroke, or none. Crossing two would slice
-    into a letter, such as the left side of an "a" or "e".
-    """
-    cuts = [float(c) for c in cuts]
-    if len(cuts) < 3:
-        return cuts
-    amount, strokes, left = _upright_columns(ink, baseline, x_height, lean)
-    reach, out = 0.3 * x_height, list(cuts)
-    for i in range(1, len(cuts) - 1):
-        lo = max(cuts[i] - reach, out[i - 1] + 0.15 * x_height)
-        hi = min(cuts[i] + reach, cuts[i + 1] - 0.15 * x_height)
-        if hi <= lo:
-            continue
-        spots = np.arange(lo, hi, max(0.5, x_height / 60))
-        at = np.clip(np.round(spots - left - 0.5).astype(np.int64), 0, len(amount) - 1)
-        away = (spots - cuts[i]) / reach
-        price = amount[at] / x_height + 0.12 * np.maximum(strokes[at] - 1.0, 0.0) + 0.16 * away**2
-        out[i] = float(spots[int(np.argmin(price))])
-    return out
-
-
 def describe_joins(
     ink: np.ndarray, owner: np.ndarray, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
 ) -> List[List[float]]:
@@ -379,28 +363,9 @@ def _centre(ink, x, height, baseline, x_height, lean) -> Optional[Tuple[float, f
     return best
 
 
-def _upright_columns(ink: np.ndarray, baseline: float, x_height: float, lean: float):
-    """For each upright column of the body: ink, strokes crossed, and column 0's x."""
-    a, b = max(0, int(baseline - 1.3 * x_height)), min(ink.shape[0], int(baseline + 0.3 * x_height) + 1)
-    body_ink = ink[a:b]
-    up = baseline - np.arange(a, b) - 0.5
-    moves = lean * up
-    left = -int(np.ceil(max(0.0, moves.max(initial=0.0)))) - 1
-    width = ink.shape[1] + int(np.ceil(np.abs(moves).max(initial=0.0))) * 2 + 3
-    upright = np.zeros((b - a, width), np.float32)
-    at = np.arange(ink.shape[1])
-    for r in range(b - a):
-        x = np.round(at - moves[r]).astype(np.int64) - left
-        ok = (x >= 0) & (x < width)
-        upright[r, x[ok]] = body_ink[r, ok]
-    on = upright > 0.35
-    strokes = (on[1:] & ~on[:-1]).sum(0) + on[0]
-    return ndi.gaussian_filter1d(upright.sum(0), 0.6), ndi.maximum_filter1d(strokes, 3).astype(float), float(left)
-
-
 def _runs(on: np.ndarray):
     edge = np.diff(np.r_[0, on.astype(np.int8), 0])
     return list(zip(np.nonzero(edge == 1)[0], np.nonzero(edge == -1)[0]))
 
 
-__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "settle_cuts", "shape", "touches"]
+__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "shape", "touches"]
