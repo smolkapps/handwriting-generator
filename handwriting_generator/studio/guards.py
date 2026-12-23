@@ -10,7 +10,9 @@ from typing import Callable, Dict, Iterator, Optional, Tuple
 from ..errors import HandwritingError
 
 # What each engine error means over HTTP. Codes not listed here are a plain 400.
-STATUS = {"not_found": 404, "limit": 409, "unreadable_image": 422, "too_slow": 422, "too_big": 422}
+STATUS = {
+    "not_found": 404, "limit": 409, "unreadable_image": 422, "too_slow": 422, "too_big": 422, "reader_busy": 503,
+}
 
 
 class Problem(HandwritingError):

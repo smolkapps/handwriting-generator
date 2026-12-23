@@ -24,3 +24,9 @@ class LimitReached(HandwritingError):
 
 class UnreadableImage(HandwritingError):
     code = "unreadable_image"
+
+
+class ReaderBusy(HandwritingError):
+    """The system's text reader failed. Nothing is wrong with the photo."""
+
+    code = "reader_busy"

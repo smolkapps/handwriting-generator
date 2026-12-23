@@ -99,7 +99,7 @@ render.letter_png(hand, word_id, index) -> bytes         # one letter lifted out
 | 422 | `unreadable_image`, `too_slow` (stopped after its time limit), `too_big` (ran out of memory) |
 | 429 | `slow_down`, with `Retry-After`: too many requests, or four long ones already running |
 | 500 | `server`: our fault, the message has an id that is in the log |
-| 503 | `busy`, with `Retry-After` |
+| 503 | `busy`, with `Retry-After`; `reader_busy` when the Mac's own text reader failed |
 
 ## Who am I
 

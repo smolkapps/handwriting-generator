@@ -10,7 +10,7 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image, ImageOps
 
-from .errors import HandwritingError, UnreadableImage
+from .errors import HandwritingError, ReaderBusy, UnreadableImage
 
 MAX_PIXELS = 60_000_000
 MAX_SIDE = 4200
@@ -109,7 +109,7 @@ def _recognise(page: Image.Image) -> str:
         found = _ask_vision(buf.getvalue())
         if found is not None:
             return _in_reading_order(found)
-    raise HandwritingError("This Mac's text reader isn't answering. Try again, or type what the page says.")
+    raise ReaderBusy("This Mac's text reader isn't answering. Try again, or type what the page says.")
 
 
 def _ask_vision(raw: bytes) -> Optional[List[Tuple[float, float, float, str]]]:

@@ -46,7 +46,8 @@ def test_someone_elses_things_look_like_nothing_at_all(studio, case):
     assert ann.files() == before
     assert ann.web.get("/api/me").json()["account"], "still signed in"
     # The same request from its owner works, so the 404 above was about whose it is.
-    assert send(ann.web, case, ann.ids).status_code < 300
+    answer = send(ann.web, case, ann.ids)
+    assert answer.status_code < 300 or answer.json()["error"]["code"] == "reader_busy", answer.text
 
 
 def test_lists_show_only_your_own(studio):
