@@ -90,7 +90,7 @@ def read_sheet(hand: Hand, image: bytes):
         y = _TOP + i * _ROW
         band = ink[y + 38: y + _ROW + 22, _LEFT - 40: _RIGHT + 40].copy()
         band[_ROW - 38 + 2:, :] = 0  # the next line's printed text starts here
-        lines.append(Line(band, float(_BASE - 38), float(_X), top=y + 38, left=_LEFT - 40))
+        lines.append(Line(band, float(_BASE - 38), float(_X)))
     written = [ln for ln in lines if (ln.alpha > 0.5).sum() > 200]
     if not written:
         raise HandwritingError("Nothing seems to be written on this sheet yet.")

@@ -12,6 +12,7 @@ import pytest
 
 from handwriting_generator import learn_strokes
 from handwriting_generator.hand import HandStore
+from handwriting_generator.learn import edit_word
 from handwriting_generator.split import NOBODY, drop_crumbs, owners
 
 from . import pens
@@ -78,3 +79,12 @@ def test_a_letter_is_not_a_mark_somewhere_else_on_the_line():
     owner[20:40, 21:39] = 1
     drop_crumbs(owner, "Ch", [0.0, 20.0, 40.0], 40.0, 20.0, 0.0)
     assert not (owner == 0).any() and (owner == 1).sum() == 20 * 18
+
+
+def test_a_correction_that_cannot_be_matched_waits_for_its_splits(hand):
+    """Its splits are only evenly spaced, so the letters aren't fit to write with yet."""
+    word, = learn_strokes(hand, [pens.entry("brown")]).added
+    assert edit_word(hand, word.id, text="brawn").status == "ok"
+    guessed = edit_word(hand, word.id, text="illicitly")
+    assert (guessed.status, len(guessed.cuts)) == ("review", 10) and guessed.reason
+    assert edit_word(hand, word.id, cuts=guessed.cuts).status == "ok"
