@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import threading
 import zipfile
 
@@ -147,6 +148,42 @@ def test_import_refuses_more_than_the_account_may_hold(tmp_path):
     big.add_words("photo", [word() for _ in range(5)])
     with pytest.raises(LimitReached):
         HandStore(tmp_path / "b", Limits(words_per_hand=3)).import_hand(big.export())
+
+
+def test_an_import_cut_short_leaves_nothing_in_the_list(tmp_path, monkeypatch):
+    hand = HandStore(tmp_path / "a").create("Dana")
+    hand.add_words("photo", [word("cab"), word("dim")])
+    data, store = hand.export(), HandStore(tmp_path / "b")
+    monkeypatch.setattr("handwriting_generator.hand._encode_ink", lambda ink: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        store.import_hand(data)
+    monkeypatch.undo()
+    assert store.ids() == [] and store.all() == []
+    assert [h.id for h in (store.import_hand(data), store.import_hand(data))] == ["dana", "dana-2"]
+    assert not [p for p in store.hands_dir.iterdir() if p.name.startswith(".")]
+
+
+def test_ink_orphaned_by_a_killed_save_is_cleared_later(tmp_path):
+    hand = HandStore(tmp_path).create("me")
+    hand.add_words("screen", [word("ab")])
+    old, fresh = (hand.path / "ink" / f"{n}.png" for n in ("deadbeef0000", "deadbeef0001"))
+    for f in (old, fresh):
+        f.write_bytes(b"left behind")
+    os.utime(old, (1, 1))
+    hand.add_words("screen", [word("cd")])
+    assert not old.exists()
+    assert fresh.exists(), "it could belong to a save that is still running"
+    assert len([p for p in (hand.path / "ink").iterdir()]) == 3
+
+
+def test_a_session_of_words_is_one_thing_to_undo(tmp_path):
+    hand = HandStore(tmp_path).create("me")
+    first = hand.add_words("screen", [word("ab")])[0]
+    more = hand.add_words("screen", [word("cd")], source=first.source)[0]
+    photo = hand.add_words("photo", [word("ef")], source=first.source)[0]
+    assert more.source == first.source and hand.sources[first.source]["words"] == 2
+    assert photo.source != first.source, "a photo is never part of a writing session"
+    assert hand.remove_source(first.source) == 2
 
 
 def test_old_letter_packs_still_open(tmp_path):

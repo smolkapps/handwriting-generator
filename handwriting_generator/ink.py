@@ -154,9 +154,12 @@ def _drop_ruling(alpha: np.ndarray, darkness: np.ndarray, faint: float, solid: f
             continue
         level = np.zeros(count + 1, np.float32)
         thick = 1.0
+        # Long for the picture isn't enough: in a photo of one line of writing the
+        # stems of "h" and "l" are too. It must also be long next to the writing.
+        longest_stroke = 4.0 * _writing_height((alpha > 0.4) & ~long)
         for i, box in enumerate(ndi.find_objects(labels), start=1):
             length = box[axis].stop - box[axis].start
-            if length < 0.25 * extent:
+            if length < max(0.25 * extent, longest_stroke):
                 continue
             piece = labels[box] == i
             deep = piece.sum() / length
@@ -191,6 +194,17 @@ def _drop_ruling(alpha: np.ndarray, darkness: np.ndarray, faint: float, solid: f
                     doomed[i] = False  # too tall to be a line
             out[doomed[labels]] = 0.0
     return out
+
+
+def _writing_height(mask: np.ndarray) -> float:
+    """Height of the shape that holds the middle bit of ink."""
+    labels, count = ndi.label(mask, np.ones((3, 3)))
+    if not count:
+        return 0.0
+    area = np.bincount(labels.ravel(), minlength=count + 1)[1:]
+    height = np.array([box[0].stop - box[0].start for box in ndi.find_objects(labels)])
+    order = np.argsort(height)
+    return float(height[order][np.searchsorted(np.cumsum(area[order]), area.sum() / 2)])
 
 
 def _drop_specks_and_edges(alpha: np.ndarray) -> np.ndarray:
@@ -235,16 +249,16 @@ class Line:
 def comfortable_size(gray: np.ndarray) -> np.ndarray:
     """Shrink a photo so lines are about ``_PITCH`` pixels apart.
 
-    That keeps letters around 36 pixels tall, plenty for a 300 dpi print, and
+    That keeps letters around 30 pixels tall, plenty for a 300 dpi print, and
     makes a 12 megapixel photo of large writing as quick as a small one.
     """
     h, w = gray.shape
     k = min(1.0, 1300.0 / max(h, w))
     small = np.asarray(Image.fromarray(gray).resize((max(16, round(w * k)), max(16, round(h * k))), Image.BOX))
     pitch = _line_pitch(_deskew(ink_from_photo(small)) > 0.4) / k
-    if pitch <= 1.15 * _PITCH:
+    shrink = min(_PITCH / pitch, 3000.0 / max(h, w))
+    if shrink > 0.87:
         return gray
-    shrink = _PITCH / pitch
     return np.asarray(Image.fromarray(gray).resize((max(16, round(w * shrink)), max(16, round(h * shrink))), Image.BOX))
 
 
@@ -261,8 +275,11 @@ def find_lines(alpha: np.ndarray) -> List[Line]:
     owner = _assign_ink(page, tracks, pitch)
     lines = []
     for i, track in enumerate(tracks, start=1):
-        line = _straighten(np.where(owner == i, page, 0.0), track, pitch)
+        a = max(0, int(track.min() - 1.3 * pitch))
+        b = min(len(page), int(track.max() + 1.2 * pitch) + 1)
+        line = _straighten(np.where(owner[a:b] == i, page[a:b], 0.0), track - a, pitch)
         if line is not None:
+            line.top += a
             lines.append(line)
     if not lines:
         return []
@@ -373,34 +390,32 @@ def _track_lines(page: np.ndarray, pitch: float) -> List[np.ndarray]:
 
 def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.ndarray:
     """Give every bit of ink to a line. Tails and loops stay with their letter."""
-    h, w = page.shape
-    centres = np.stack(tracks)
-    nearest = np.zeros((h, w), np.int32)
-    rows = np.arange(h)[:, None]
-    bounds = [(centres[i] + 0.45 * (centres[i + 1] - centres[i])) for i in range(len(tracks) - 1)]
-    nearest += 1
-    for b in bounds:
-        # Loops hang further below a line than capitals rise above the next.
-        nearest += rows > (b + 0.12 * pitch)[None, :]
-    labels, count = ndi.label(page > 0.12, np.ones((3, 3)))
-    if not count:
-        return nearest
+    centres = np.stack(tracks).astype(np.float32)
     n = len(tracks)
-    flat = labels.ravel() * (n + 1) + nearest.ravel()
-    weight = np.bincount(flat, weights=page.ravel(), minlength=(count + 1) * (n + 1)).reshape(count + 1, n + 1)
-    # Weight by closeness to a line's middle: a loop reaching into the next
-    # line still has its body on its own line.
+    labels, count = ndi.label(page > 0.12, np.ones((3, 3)))
+    out = np.zeros(page.shape, np.int16)
+    if not count:
+        return out
+    ys, xs = np.nonzero(labels)
+    piece, ink = labels[ys, xs], page[ys, xs]
+    nearest = np.ones(len(ys), np.int16)
     near = np.zeros((count + 1, n + 1))
     for i in range(n):
-        d = np.abs(rows - centres[i][None, :]) < 0.24 * pitch
-        near[:, i + 1] = np.bincount(labels.ravel(), weights=(page * d).ravel(), minlength=count + 1)
+        middle = centres[i, xs]
+        # Closeness to a line's middle decides: a loop reaching into the next line
+        # still has its body on its own.
+        body = np.abs(ys - middle) < 0.24 * pitch
+        near[:, i + 1] = np.bincount(piece, weights=ink * body, minlength=count + 1)
+        if i + 1 < n:
+            # Loops hang further below a line than capitals rise above the next.
+            nearest += ys > middle + 0.45 * (centres[i + 1, xs] - middle) + 0.12 * pitch
+    cells = piece.astype(np.int64) * (n + 1) + nearest
+    weight = np.bincount(cells, weights=ink, minlength=(count + 1) * (n + 1)).reshape(count + 1, n + 1)
     score = near + 0.25 * weight
-    winner = score.argmax(1)
     share = score.max(1) / np.maximum(score.sum(1), 1e-6)
-    owner = winner[labels]
-    # Two lines really touching: divide that component where the lines divide.
-    torn = (share < 0.72)[labels]
-    return np.where(torn, nearest, owner) * (labels > 0)
+    # Two lines really touching: divide that piece where the lines divide.
+    out[ys, xs] = np.where((share < 0.72)[piece], nearest, score.argmax(1)[piece])
+    return out
 
 
 def _straighten(ink: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Line]:

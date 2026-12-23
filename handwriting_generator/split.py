@@ -52,6 +52,24 @@ def owners(
     return out
 
 
+def _roots(piece: np.ndarray, rooted, allowed: np.ndarray, box, inner: int) -> np.ndarray:
+    """Mark where each allowed letter's body runs into a piece (letter + 1, else 0)."""
+    marks = np.zeros(piece.shape, np.int32)
+    for x, letter in rooted:
+        marks[inner, x - box[1].start] = letter + 1 if letter in allowed else 0
+    return marks
+
+
+def _reach(piece: np.ndarray, marks: np.ndarray) -> np.ndarray:
+    """Give each pixel to the mark it is reached from first, staying on the ink."""
+    marks = np.where(piece, marks, 0)
+    while True:
+        grown = np.where(piece & (marks == 0), ndi.maximum_filter(marks, 3), marks)
+        if np.array_equal(grown, marks):
+            return np.maximum(grown - 1, 0).astype(np.uint8)
+        marks = grown
+
+
 def _return_fragments(out: np.ndarray, n: int) -> None:
     """Give bits cut off from their letter to the neighbour they're still part of.
 
@@ -89,12 +107,15 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
     roots = labels[inner]
     body = out[edge] if 0 <= edge < len(out) else np.full(out.shape[1], NOBODY, np.uint8)
     touching = np.where((roots > 0) & (ndi.maximum_filter1d((body != NOBODY).astype(np.uint8), 3) > 0))[0]
-    voters = {}
+    voters: dict = {}
+    rooted: dict = {}
     for x in touching:
         near = body[max(0, x - 1): x + 2]
         near = near[near != NOBODY]
         if len(near):
-            voters.setdefault(int(roots[x]), []).append(int(np.bincount(near).argmax()))
+            letter = int(np.bincount(near).argmax())
+            voters.setdefault(int(roots[x]), []).append(letter)
+            rooted.setdefault(int(roots[x]), []).append((int(x), letter))
     for i, box in enumerate(ndi.find_objects(labels), start=1):
         piece = labels[box] == i
         here = owned[box]
@@ -108,7 +129,9 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
                 # Only one of them is a letter that reaches up (or down) here.
                 here[piece] = allowed[0]
             else:
-                here[piece] = allowed[np.abs(here[piece][:, None].astype(int) - allowed[None]).argmin(1)]
+                # Several do, as when a crossbar touches the next loop. Follow the
+                # strokes out from each letter's own body to see whose is whose.
+                here[piece] = _reach(piece, _roots(piece, rooted.get(i, ()), allowed, box, inner))[piece]
             continue
         ys, xs = np.nonzero(piece)
         y, x = ys.mean() + box[0].start + start, xs.mean() + box[1].start

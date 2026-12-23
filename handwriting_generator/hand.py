@@ -229,22 +229,18 @@ class HandStore:
         hand_id: Optional[str] = None,
     ) -> "Hand":
         info = _clean_info(name=name, writer=writer, side=side, style=style)
-        if self.limits.hands is not None and len(self.ids()) >= self.limits.hands:
-            raise LimitReached(
-                f"You can keep up to {self.limits.hands} handwritings. Delete one to add another."
-            )
+        self._check_count()
         self.hands_dir.mkdir(parents=True, exist_ok=True)
         base = hand_id or _slug(info["name"])
         if not _ID_RE.match(base):
             raise HandwritingError("Use letters, numbers, dots, dashes or underscores.")
-        for attempt in range(1, 1000):
-            path = self.hands_dir / (base if attempt == 1 else f"{base[:58]}-{attempt}")
+        if hand_id and (self.hands_dir / hand_id).exists():
+            raise HandwritingError(f"A handwriting called {hand_id!r} already exists.")
+        for path in self._free_paths(base):
             try:
                 path.mkdir()
             except FileExistsError:
-                if hand_id:
-                    raise HandwritingError(f"A handwriting called {hand_id!r} already exists.")
-                continue
+                continue  # someone else just took that name
             now = _now()
             _write_json(
                 path / "hand.json",
@@ -271,20 +267,42 @@ class HandStore:
         return _tree_bytes(self.hands_dir)
 
     def import_hand(self, data: bytes, *, name: Optional[str] = None) -> "Hand":
-        """Rebuild a hand from an exported file, trusting nothing inside it."""
+        """Rebuild a hand from an exported file, trusting nothing inside it.
+
+        It is put together out of sight and only then given its name, so stopping
+        halfway never leaves half a handwriting in the list.
+        """
         meta, inks = _read_archive(data, self.limits)
-        hand = self.create(
-            name or str(meta.get("name") or "Imported handwriting")[:MAX_NAME],
-            writer=str(meta.get("writer") or "")[:MAX_NAME],
-            side=meta.get("side") if meta.get("side") in SIDES else "",
-            style=meta.get("style") if meta.get("style") in STYLES else "",
-        )
+        info = _clean_info(
+            name=name or meta["name"], writer=meta["writer"], side=meta["side"], style=meta["style"])
+        self._check_count()
+        room = self.limits.total_bytes
+        if room is not None and self.usage_bytes() + sum(map(len, inks.values())) > room:
+            raise LimitReached("That handwriting doesn't fit in your remaining storage.")
+        self.hands_dir.mkdir(parents=True, exist_ok=True)
+        draft = self.hands_dir / f".importing-{secrets.token_hex(6)}"
+        draft.mkdir()
         try:
-            hand._adopt(meta, inks, self.limits)
-        except BaseException:
-            self.delete(hand.id)
-            raise
-        return hand
+            _unpack(draft, info, meta, inks)
+            for path in self._free_paths(_slug(info["name"])):
+                with contextlib.suppress(OSError):  # someone else just took that name
+                    draft.rename(path)
+                    return Hand(path, limits=self.limits)
+            raise HandwritingError("Too many handwritings share that name.")
+        finally:
+            shutil.rmtree(draft, ignore_errors=True)
+
+    def _check_count(self) -> None:
+        if self.limits.hands is not None and len(self.ids()) >= self.limits.hands:
+            raise LimitReached(
+                f"You can keep up to {self.limits.hands} handwritings. Delete one to add another."
+            )
+
+    def _free_paths(self, base: str) -> Iterator[Path]:
+        for attempt in range(1, 1000):
+            path = self.hands_dir / (base if attempt == 1 else f"{base[:58]}-{attempt}")
+            if not path.exists():
+                yield path
 
 
 class Hand:
@@ -425,11 +443,19 @@ class Hand:
                     source, {"kind": kind, "label": label[:MAX_NAME], "added": _now(), "words": 0})
                 known["words"] = int(_number(known.get("words"), 0)) + len(added)
                 meta["words"].extend(asdict(w) for w in added)
+                self._sweep_ink({raw["ink"] for raw in meta["words"]})
         except BaseException:
             for wid, _, _ in encoded:
                 (self.path / "ink" / f"{wid}.png").unlink(missing_ok=True)
             raise
         return added
+
+    def _sweep_ink(self, wanted: set) -> None:
+        """Remove ink left behind by a save that was stopped partway, long ago."""
+        with contextlib.suppress(OSError):
+            for entry in os.scandir(self.path / "ink"):
+                if f"ink/{entry.name}" not in wanted and entry.stat().st_mtime < time.time() - 3600:
+                    os.unlink(entry.path)
 
     def replace_word(self, word: Word) -> Word:
         """Save an edited word (moved splits, corrected text, confirmed status)."""
@@ -530,32 +556,6 @@ class Hand:
         if cap is not None and _tree_bytes(self.path.parent) + new_bytes > cap:
             raise LimitReached("Your storage is full. Delete a handwriting to make room.")
 
-    def _adopt(self, meta: Dict[str, Any], inks: Dict[str, bytes], limits: Limits) -> None:
-        words: List[Dict[str, Any]] = []
-        (self.path / "ink").mkdir(exist_ok=True)
-        for raw in meta["words"]:
-            word = Word.from_json(raw)
-            png = inks.get(word.ink)
-            if png is None:
-                raise HandwritingError(f"The file is missing the ink for {word.text!r}.")
-            ink = _decode_ink(png)
-            word.h, word.w = (int(v) for v in ink.shape)
-            word.id = secrets.token_hex(6)
-            word.ink = f"ink/{word.id}.png"
-            (self.path / word.ink).write_bytes(_encode_ink(ink))
-            words.append(asdict(word))
-        if limits.total_bytes is not None and _tree_bytes(self.path.parent) > limits.total_bytes:
-            raise LimitReached("That handwriting doesn't fit in your remaining storage.")
-        with self._edit() as mine:
-            mine["words"] = words
-            mine["sources"] = {
-                str(k)[:32]: {
-                    "kind": str(v.get("kind") or "")[:20], "label": str(v.get("label") or "")[:MAX_NAME],
-                    "added": str(v.get("added") or "")[:40], "words": int(_number(v.get("words"), 0)),
-                }
-                for k, v in list(meta["sources"].items())[:2000] if isinstance(v, dict)
-            }
-
 
 # -- helpers -------------------------------------------------------------------
 
@@ -645,6 +645,34 @@ def _upgrade_glyph_pack(meta: Dict[str, Any], folder: Path) -> Dict[str, Any]:
         "created": stamp.isoformat(timespec="milliseconds"),
         "sources": {"upgrade": {"kind": "upgrade", "label": "", "added": "", "words": len(words)}},
     }
+
+
+def _unpack(folder: Path, info: Dict[str, str], meta: Dict[str, Any], inks: Dict[str, bytes]) -> None:
+    """Write an imported hand's files, checking and re-encoding each one."""
+    words: List[Dict[str, Any]] = []
+    (folder / "ink").mkdir()
+    for raw in meta["words"]:
+        word = Word.from_json(raw)
+        png = inks.get(word.ink)
+        if png is None:
+            raise HandwritingError(f"The file is missing the ink for {word.text!r}.")
+        ink = _decode_ink(png)
+        word.h, word.w = (int(v) for v in ink.shape)
+        word.id = secrets.token_hex(6)
+        word.ink = f"ink/{word.id}.png"
+        (folder / word.ink).write_bytes(_encode_ink(ink))
+        words.append(asdict(word))
+    now = _now()
+    _write_json(folder / "hand.json", {
+        "format": FORMAT, **info, "created": now, "updated": now, "revision": 1, "words": words,
+        "sources": {
+            str(k)[:32]: {
+                "kind": str(v.get("kind") or "")[:20], "label": str(v.get("label") or "")[:MAX_NAME],
+                "added": str(v.get("added") or "")[:40], "words": int(_number(v.get("words"), 0)),
+            }
+            for k, v in list(meta["sources"].items())[:2000] if isinstance(v, dict)
+        },
+    })
 
 
 def _encode_ink(ink: np.ndarray) -> bytes:

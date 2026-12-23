@@ -351,12 +351,14 @@ def _run_into(right: np.ndarray, left: np.ndarray, height: Optional[float]) -> f
         row = BODY.start + int(np.argmax(right[BODY]))
     else:
         row = int((PROFILE_TOP - height) * 10)
-    band = slice(max(0, row - 2), row + 3)
-    tip, ink = right[band].max(initial=-np.inf), left[band].min(initial=np.inf)
+    band = slice(max(0, row - 3), row + 4)
+    # Meet at one height: a tip level with bare paper would only look close.
+    reach = ndi.maximum_filter1d(right, 3)[band] - left[band]
+    reach = reach[np.isfinite(reach)]
     least = -clearance(right, left, BODY)
-    if not np.isfinite(tip) or not np.isfinite(ink):
+    if not len(reach):
         return least - 0.06
-    return float(max(tip - ink - 0.08, least - 0.45))
+    return float(max(reach.max() - 0.1, least - 0.45))
 
 
 def _slide(out_height, out_slope, in_height, in_slope):

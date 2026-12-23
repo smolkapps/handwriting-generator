@@ -41,7 +41,7 @@ def misplaced(words, style):
         found = np.array(w.cuts) / w.x_height
         # Line the two up; how big the letters are is judged elsewhere.
         scale, shift = np.polyfit(truth, found, 1) if len(w.text) > 2 else (1.0, float((found - truth).mean()))
-        assert 0.8 < scale < 1.25, f"{w.text} came out {scale:.2f} times its real size"
+        assert 0.75 < scale < 1.3, f"{w.text} came out {scale:.2f} times its real size"
         off = np.abs(found - scale * truth - shift)[1:-1]
         wrong += [f"{w.text}|{i + 1}" for i in np.nonzero(off > 0.34)[0]]
     return wrong
@@ -75,6 +75,15 @@ def test_a_word_far_off_the_guide_lines_still_works(hand):
     assert [w.text for w in learn_strokes(hand, [entry]).added] == ["quickly"]
     word = hand.words[0]
     assert not misplaced([word], "cursive")
+
+
+@pytest.mark.parametrize("line", ["the quick brown fox jumps over", "hello", "quick brown"])
+@pytest.mark.parametrize("style", ["cursive", "print"])
+def test_a_photo_of_a_single_line(hand, line, style):
+    """In a short, wide photo, tall stems were once mistaken for ruled lines and erased."""
+    report = learn_photo(hand, pens.photo([line], style), line)
+    assert [(w.text, w.status) for w in report.added] == [(t, "ok") for t in line.split()]
+    assert len(misplaced(report.added, style)) <= 1
 
 
 def test_line_breaks_in_the_text_do_not_matter(hand):

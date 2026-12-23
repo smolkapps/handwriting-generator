@@ -24,7 +24,8 @@ AROUND = 4.0  # pixels of context on each side
 CUT_SLICES, CUT_STEP = 8, 2.5
 JUNK = -1  # last class: "not one whole letter"
 
-_ALIKE = ("oO0", "cC", "sS", "vV", "wW", "xX", "zZ", "uU", "kK", "pP", "lI1|/", "'\",", ".-", "mM", "yY", "jJ")
+_ALIKE = ("oO0", "cC", "sS5", "vV", "wW", "xX", "zZ2", "uU", "kK", "pP", "lI1|/", "'\",", ".-", "mM", "yY", "jJ",
+          "gq9", "B8", "b6", "fF", "tT", "iI", "dD")
 
 _MODEL = Path(__file__).resolve().parent / "model" / "letters.npz"
 
@@ -41,9 +42,16 @@ class LetterModel:
         self.alike = {c: [self.index[o] for g in _ALIKE if c in g for o in g if o in self.index] or [i]
                       for c, i in self.index.items()}
 
+    def looks_like(self, looks: np.ndarray, ch: str) -> np.ndarray:
+        """Log-probability that each piece is ``ch`` or something just like it.
+
+        The text is known, so an "0" that could pass for an "O" is no worse for it.
+        """
+        return np.logaddexp.reduce(looks[:, self.alike[ch]], axis=1)
+
     def likeness(self, looks: np.ndarray, text: str) -> np.ndarray:
-        """0 to 1 for each piece: how much it looks like its letter or a lookalike."""
-        return np.array([min(1.0, float(np.exp(looks[i, self.alike[c]]).sum())) if c in self.index else 0.0
+        """0 to 1 for each piece in turn: how much it looks like its letter."""
+        return np.array([min(1.0, float(np.exp(self.looks_like(looks[i: i + 1], c)[0]))) if c in self.index else 0.0
                          for i, c in enumerate(text)])
 
     def read(self, view: np.ndarray) -> "Reading":
@@ -79,6 +87,11 @@ class Reading:
     def pieces(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         """Log-probabilities, one row per piece ``a..b``, one column per class."""
         a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
+        # A full page has 100,000 candidate pieces, so work through them in slices.
+        parts = [self._pieces(a[i: i + 1024], b[i: i + 1024]) for i in range(0, max(1, len(a)), 1024)]
+        return parts[0] if len(parts) == 1 else np.concatenate(parts)
+
+    def _pieces(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         width = np.maximum(b - a, 1e-3)
         edges = a[:, None] + width[:, None] * (np.arange(INSIDE + 1) / INSIDE)
         inside = np.diff(self._sum_to(edges), axis=1) / (width / INSIDE)[:, None, None].astype(np.float32)
@@ -93,6 +106,9 @@ class Reading:
     def cuts(self, x: np.ndarray) -> np.ndarray:
         """Log-probability that a letter ends at each ``x``."""
         x = np.asarray(x, np.float64)
+        return np.concatenate([self._cuts(x[i: i + 1024]) for i in range(0, max(1, len(x)), 1024)])
+
+    def _cuts(self, x: np.ndarray) -> np.ndarray:
         edges = x[:, None] + (np.arange(CUT_SLICES + 1) - CUT_SLICES / 2) * CUT_STEP
         f = (np.diff(self._sum_to(edges), axis=1) / CUT_STEP).reshape(len(x), -1).astype(np.float32)
         w = self.model.w

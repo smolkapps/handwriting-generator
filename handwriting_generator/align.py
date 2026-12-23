@@ -101,8 +101,10 @@ def align(
     window = (0, n)
     # best[j]: cheapest way to have placed every word so far with ink up to xs[j] used.
     best = SKIP_INK * mass
+    # How each best way got there, to be followed back from the end.
     before: List[np.ndarray] = []
-    inside: List[List[Tuple[np.ndarray, np.ndarray]]] = []
+    inside: List[List[np.ndarray]] = []
+    absent: List[np.ndarray] = []
     spaced: List[np.ndarray] = []
     for k, word in enumerate(words):
         if k:
@@ -112,8 +114,8 @@ def align(
             entry = np.minimum(over, _BIG)
         else:
             entry = best
-            spaced.append(np.arange(n))
-        entry_from = np.arange(n)
+            spaced.append(np.arange(n, dtype=np.int32))
+        entry_from = np.arange(n, dtype=np.int32)
         running = np.minimum.accumulate(entry - SKIP_INK * mass)
         dropped = running + SKIP_INK * mass + 1.5
         better = dropped < entry - 1e-9
@@ -130,12 +132,11 @@ def align(
         for i, ch in enumerate(word):
             cost = letter_cost[ch] + (split_mid if i + 1 < len(word) else split_end)
             cur, back = _step(cur, a, b, cost, starts, n, window)
-            steps.append((cur, back))
+            steps.append(back)
         skipped = entry + SKIP_LETTER * len(word) + 1.0
-        use_skip = skipped < cur
+        absent.append(skipped < cur)
         inside.append(steps)
-        steps.append((np.where(use_skip, 1.0, 0.0), np.arange(n)))
-        best = np.where(use_skip, skipped, cur)
+        best = np.minimum(skipped, cur)
     tail = best + SKIP_INK * (mass[-1] - mass)
     end = int(np.argmin(tail))
     total = float(tail[end])
@@ -144,12 +145,12 @@ def align(
     j = end
     for k in range(len(words) - 1, -1, -1):
         word, steps = words[k], inside[k]
-        if steps[-1][0][j] > 0.5:
+        if absent[k][j]:
             j = int(before[k][j])
         else:
             path = [j]
             for i in range(len(word) - 1, -1, -1):
-                j = int(steps[i][1][j])
+                j = int(steps[i][j])
                 path.append(j)
             path.reverse()
             cuts = xs[path].astype(np.float64)
@@ -208,38 +209,47 @@ def read_line(
 ) -> Tuple[View, List[Optional[Match]], float]:
     """Align ``words`` to a line whose size and baseline are only roughly known.
 
-    ``guesses`` are possible ``(baseline, x_height)`` pairs. The wrong size makes
-    letters unrecognisable, so the reading with the lowest cost is the right one;
-    it is then polished by measuring the letters it found. ``usual`` is the size
-    this person tends to write at, which settles words like "over" that would look
-    fine at several sizes. Returns the view, the matches, and the average cost per
-    letter (under about 1 is a sound reading).
+    ``guesses`` are possible ``(baseline, x_height)`` pairs; the wrong size makes
+    letters unrecognisable, so the cheapest reading wins. The size and baseline are
+    then measured from the letters it found, which is far more exact than the score:
+    letters are still readable half as big again, but any sound reading, whatever
+    size it started from, measures the same. ``usual`` is the size this person tends
+    to write at, which settles words like "over" that have no tall letters to go by.
+
+    Returns the view, the matches, and the average cost per letter (under about 1
+    is a sound reading).
     """
     letters = max(1, sum(len(w) for w in words))
 
     def price(view: View, total: float) -> float:
         return total / letters + (0.0 if usual is None else 0.9 * abs(np.log(view.x_height / usual)))
 
+    def read(base: float, height: float) -> Tuple[float, View, List[Optional[Match]]]:
+        view = look(alpha, base, height, lean)
+        found, total = align(model.read(view.image), view.image, words)
+        return price(view, total), view, found
+
     tried = []
     for base, height in guesses:
-        view = look(alpha, base, height, lean)
-        found, cost = align(model.read(view.image), view.image, words)
-        tried.append((price(view, cost), view, found))
+        tried.append(read(base, height))
         if tried[-1][0] < good:
             break
     tried.sort(key=lambda t: t[0])
     best = tried[0]
-    for cost, view, found in tried[:2]:
+    for start in tried[:2]:
+        now = start
         for _ in range(rounds):
+            cost, view, found = now
             fixed = _remeasure(model, view, found)
             if fixed is None or (abs(fixed[0] - view.baseline) < 0.03 * view.x_height
                                  and abs(fixed[1] / view.x_height - 1) < 0.03):
                 break
-            view = look(alpha, fixed[0], fixed[1], lean)
-            found, total = align(model.read(view.image), view.image, words)
-            if price(view, total) >= best[0] - 1e-6:
-                break
-            best = (price(view, total), view, found)
+            then = read(*fixed)
+            if then[0] > cost + 0.35:
+                break  # the measurement was off: these aren't the letters it took them for
+            now = then
+        if now[0] < best[0] + 0.35 and (now is not start or now[0] < best[0]):
+            best = now
         if best[0] < good:
             break
     return best[1], best[2], best[0]
@@ -256,15 +266,16 @@ def _remeasure(model: LetterModel, view: View, found: Sequence[Optional[Match]])
             a, b = int(round(m.cuts[i])), int(round(m.cuts[i + 1]))
             if k is None or b - a < 2 or m.scores[i] < 0.15:
                 continue
-            level = view.image[:, a:b].max(1)
-            inked = np.nonzero(level > 0.45)[0]
-            if len(inked) < 2 or inked[0] == 0 or inked[-1] == ROWS - 1:
-                continue
-            # Where the edge crosses 0.45 between rows, for better than a pixel.
-            r, q = inked[0], inked[-1]
-            high = r + 0.5 - (level[r] - 0.45) / max(1e-3, level[r] - level[r - 1])
-            low = q + 0.5 + (level[q] - 0.45) / max(1e-3, level[q] - level[q + 1])
-            for edge, name in ((high, "top"), (low, "bottom")):
+            for name in ("top", "bottom"):
+                level = view.image[:, a:b].max(1)
+                if float(model.w[name + "_spread"][k]) < 0.12:
+                    # Letters that always end at the same height say the most about
+                    # size, so keep a neighbour's loop out: look down their middle.
+                    side = int(round(0.22 * (b - a)))
+                    level = view.image[:, a + side: b - side].max(1)
+                edge = _ink_edge(level, name == "top")
+                if edge is None:
+                    continue
                 rows.append(ABOVE + 0.35 - edge)
                 where.append(float(model.w[name][k]))
                 weight.append(m.scores[i] / (0.05 + float(model.w[name + "_spread"][k])) ** 2)
@@ -280,6 +291,17 @@ def _remeasure(model: LetterModel, view: View, found: Sequence[Optional[Match]])
         return None
     k = view.x_height / UNIT
     return view.baseline - shift * k, scale * k
+
+
+def _ink_edge(level: np.ndarray, top: bool) -> Optional[float]:
+    """Row where ink starts from above (or ends below), to a fraction of a pixel."""
+    inked = np.nonzero(level > 0.45)[0]
+    if len(inked) < 2 or inked[0] == 0 or inked[-1] == ROWS - 1:
+        return None
+    r = inked[0] if top else inked[-1]
+    beyond = level[r - 1] if top else level[r + 1]
+    part = (level[r] - 0.45) / max(1e-3, level[r] - beyond)
+    return float(r + 0.5 - part if top else r + 0.5 + part)
 
 
 def _split_points(reading: Reading, view: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -341,8 +363,7 @@ def _letter_costs(model: LetterModel, looks: np.ndarray, chars):
     junk = -np.log1p(-np.minimum(np.exp(looks[:, JUNK]), 1 - 1e-6)) + 2.0
     out = {}
     for ch in chars:
-        i = model.index.get(ch)
-        out[ch] = np.minimum(-looks[:, i], 9.0) if i is not None else np.minimum(junk, 9.0)
+        out[ch] = np.minimum(-model.looks_like(looks, ch) if ch in model.index else junk, 9.0)
     return out
 
 
@@ -369,7 +390,7 @@ def _step(best, a, b, cost, starts, n: int, window: Optional[Tuple[int, int]] = 
 def _running_argmin(v: np.ndarray) -> np.ndarray:
     low = np.minimum.accumulate(v)
     fresh = np.r_[True, v[1:] < low[:-1]]
-    return np.maximum.accumulate(np.where(fresh, np.arange(len(v)), 0))
+    return np.maximum.accumulate(np.where(fresh, np.arange(len(v)), 0)).astype(np.int32)
 
 
 __all__ = ["Match", "View", "align", "fit_view", "look", "read_line"]

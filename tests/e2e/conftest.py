@@ -43,7 +43,11 @@ SHOTS = os.environ.get("HANDWRITE_E2E_SHOTS")
 PASSWORD = "a long enough password"
 
 # WebKit reports its own styling of any <select> as a refused stylesheet, even on an otherwise empty page.
-KNOWN_NOISE = "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'"
+# It also reports a request to our own server that was cut off by leaving the page as failing
+# "access control checks", which can't apply to a page talking to its own server.
+KNOWN_NOISE = re.compile(
+    r"Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'"
+    r"|127\.0\.0\.1:\d+/api/\S* due to access control checks")
 
 
 # -- the studio ----------------------------------------------------------------
@@ -182,7 +186,7 @@ def open_page(browser):
         page.set_default_timeout(15000)
 
         def heard(text):
-            if KNOWN_NOISE not in text and not any(re.search(e, text) for e in expected):
+            if not KNOWN_NOISE.search(text) and not any(re.search(e, text) for e in expected):
                 trouble.append(text)
 
         page.on("console", lambda m: heard(m.text) if m.type == "error" else None)

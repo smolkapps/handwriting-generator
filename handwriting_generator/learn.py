@@ -164,15 +164,15 @@ def _read_page(
             if all(abs(base - b) > 0.15 * typical for b in bases):
                 bases.append(base)
         fits[i] = fit_view(m, ln.alpha, leans[i], [(b, typical) for b in bases[:4]])
-    where = _spread_words([fits[i][:2] for i in range(len(lines))], words)
+    where = _fill_in(_spread_words([fits[i][:2] for i in range(len(lines))], words))
     read = []
     for i, ln in enumerate(lines):
         mine = [k for k, at in enumerate(where) if at == i]
         if mine:
             view = fits[i][0]
-            view, found, _ = read_line(
-                m, ln.alpha, [words[k] for k in mine], leans[i], [(view.baseline, view.x_height)],
-            )
+            # Now that the words are known, other sizes are only tried if this one fits badly.
+            guesses = [(view.baseline, view.x_height * k) for k in (1.0, 0.85, 1.18)] + body_guesses(ln.alpha)[:3]
+            view, found, _ = read_line(m, ln.alpha, [words[k] for k in mine], leans[i], guesses)
             read.append((i, mine, view, found))
     if not read:
         return [], words
@@ -200,6 +200,23 @@ def _spread_words(lines: Sequence[Tuple[View, Reading]], words: List[str]) -> Li
     edges = np.cumsum([v.image.shape[1] + gap for v, _ in lines])
     return [None if f is None else int(np.searchsorted(edges, 0.5 * (f.cuts[0] + f.cuts[-1]), "right"))
             for f in found]
+
+
+def _fill_in(where: List[Optional[int]]) -> List[Optional[int]]:
+    """Place words the first pass lost: between two words on one line is on that line.
+
+    The closer reading that follows has the size right, and drops them again if
+    they really aren't there.
+    """
+    known = [k for k, at in enumerate(where) if at is not None]
+    out = list(where)
+    for k, at in enumerate(where):
+        if at is None and known:
+            before = max((i for i in known if i < k), default=known[0])
+            after = min((i for i in known if i > k), default=known[-1])
+            if where[before] == where[after]:
+                out[k] = where[before]
+    return out
 
 
 # -- filing letters -----------------------------------------------------------------
