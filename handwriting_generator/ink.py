@@ -1,0 +1,416 @@
+"""Get clean ink out of a photo, and the lines of writing out of the ink.
+
+Everything here works on plain arrays. ``alpha`` always means ink coverage:
+0.0 is bare paper, 1.0 is solid ink, whatever pen, paper or light was used.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+
+from .errors import UnreadableImage
+
+
+def ink_from_photo(gray: np.ndarray) -> np.ndarray:
+    """Turn an unevenly lit greyscale photo into ink coverage in ``[0, 1]``."""
+    darkness = _remove_lighting(gray)
+    solid, faint = _ink_levels(darkness)
+    alpha = np.clip((darkness - faint) / (solid - faint), 0.0, 1.0).astype(np.float32)
+    alpha = _drop_ruling(alpha, darkness, faint)
+    return _drop_specks_and_edges(alpha)
+
+
+def pen_width(alpha: np.ndarray) -> float:
+    """Typical stroke width in pixels, from the widest point across each stroke."""
+    mask = alpha > 0.5
+    if not mask.any():
+        return 0.0
+    depth = ndi.distance_transform_edt(np.pad(mask, 1))
+    ridge = depth[(depth >= ndi.maximum_filter(depth, 3)) & (depth > 0)]
+    return float(2.0 * np.median(ridge)) if ridge.size else 1.0
+
+
+def lean(alpha: np.ndarray, low: float = -0.5, high: float = 1.3) -> float:
+    """How far the writing leans: pixels right per pixel up (0 is upright).
+
+    Undoing the right amount of lean stacks the downstrokes into sharp columns,
+    so the answer is the shear that makes the column totals most uneven.
+    """
+    ys, xs = np.nonzero(alpha > 0.4)
+    if len(xs) < 30:
+        return 0.0
+    if len(xs) > 60_000:
+        keep = np.linspace(0, len(xs) - 1, 60_000).astype(int)
+        ys, xs = ys[keep], xs[keep]
+    up = (alpha.shape[0] - ys).astype(np.float32)
+    h = alpha.shape[0]
+
+    def sharpness(shear: float) -> float:
+        cols = (xs - shear * up + 1.5 * h).astype(np.int64)
+        counts = ndi.gaussian_filter1d(np.bincount(np.maximum(cols, 0)).astype(np.float32), 0.7)
+        return float((counts**2).sum())
+
+    grid = np.arange(low, high + 1e-6, 0.05)
+    coarse = np.array([sharpness(s) for s in grid])
+    # Mild preference for ordinary slants, so a few odd strokes can't win.
+    coarse *= 1.0 - 0.06 * np.abs(grid - 0.25)
+    best = float(grid[int(np.argmax(coarse))])
+    fine = np.arange(best - 0.05, best + 0.051, 0.01)
+    return float(fine[int(np.argmax([sharpness(s) for s in fine]))])
+
+
+def shear(alpha: np.ndarray, amount: float, baseline: float) -> Tuple[np.ndarray, float]:
+    """Stand leaning writing upright (or lean it) about its baseline.
+
+    A point on the baseline stays put; one ``k`` pixels above it moves left by
+    ``amount * k``. Returns the new image and how far x coordinates shifted.
+    """
+    h, w = alpha.shape
+    if abs(amount) < 1e-4:
+        return alpha, 0.0
+    moves = amount * (np.array([0.0, float(h)]) - baseline)
+    left = int(np.ceil(max(0.0, -moves.min()))) + 1
+    right = int(np.ceil(max(0.0, moves.max()))) + 1
+    out_w = w + left + right
+    # Pillow's affine maps output pixel centres back to the source.
+    matrix = (1.0, -amount, -left + amount * baseline, 0.0, 1.0, 0.0)
+    im = Image.fromarray(alpha.astype(np.float32))
+    return np.asarray(im.transform((out_w, h), Image.AFFINE, matrix, Image.BILINEAR)), float(left)
+
+
+# -- light, levels, ruling, specks ----------------------------------------------
+
+
+def _remove_lighting(gray: np.ndarray) -> np.ndarray:
+    """Darkness relative to the paper around each pixel, so shadows vanish."""
+    h, w = gray.shape
+    if min(h, w) < 16:
+        raise UnreadableImage("That photo is too small to contain writing.")
+    step = max(1, int(round(max(h, w) / 700)))
+    small = np.asarray(
+        Image.fromarray(gray).resize((max(8, w // step), max(8, h // step)), Image.BOX),
+        dtype=np.float32,
+    )
+    # Closing with a window wider than any pen stroke replaces ink with the
+    # paper next to it; the median keeps glare and grain from setting the level.
+    size = max(5, min(small.shape) // 18) | 1
+    paper = ndi.grey_closing(ndi.median_filter(small, 3), size=(size, size))
+    paper = ndi.gaussian_filter(paper, size / 2.0)
+    paper = np.asarray(Image.fromarray(paper).resize((w, h), Image.BICUBIC))
+    return np.clip(1.0 - gray.astype(np.float32) / np.maximum(paper, 24.0), 0.0, 1.0)
+
+
+def _ink_levels(darkness: np.ndarray) -> Tuple[float, float]:
+    """Darkness of solid ink and of the faintest thing worth calling ink."""
+    grain = darkness[:: max(1, darkness.shape[0] // 900), :: max(1, darkness.shape[1] // 900)]
+    centre = float(np.median(grain))
+    spread = float(np.median(np.abs(grain - centre))) * 1.4826
+    noise = centre + max(0.03, 5.0 * spread)
+    marks = grain[grain > noise]
+    if marks.size < 40:
+        raise UnreadableImage("No writing was found. Use a dark pen and even light.")
+    hist, edges = np.histogram(marks, bins=128, range=(noise, 1.0))
+    split = edges[_otsu(hist)]
+    solid = float(np.median(marks[marks >= split])) if (marks >= split).any() else float(marks.max())
+    if solid < 0.12:
+        raise UnreadableImage("The writing is too faint to read. Use a darker pen or better light.")
+    return 0.85 * solid, max(noise, 0.28 * solid)
+
+
+def _otsu(hist: np.ndarray) -> int:
+    p = hist.astype(np.float64) / max(1, hist.sum())
+    x = np.arange(len(p))
+    w0 = np.cumsum(p)
+    m0 = np.cumsum(p * x)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (m0[-1] * w0 - m0) ** 2 / (w0 * (1.0 - w0))
+    return int(np.nanargmax(np.where(np.isfinite(between), between, 0.0)))
+
+
+def _drop_ruling(alpha: np.ndarray, darkness: np.ndarray, faint: float) -> np.ndarray:
+    """Erase notebook lines and mend the pen strokes that crossed them."""
+    h, w = alpha.shape
+    anything = darkness > 0.6 * faint
+    out = alpha
+    for axis, extent in ((1, w), (0, h)):
+        run = max(60, extent // 14)
+        window = (1, run) if axis == 1 else (run, 1)
+        gap = (1, 7) if axis == 1 else (7, 1)
+        lines = ndi.binary_opening(ndi.binary_closing(anything, np.ones(gap)), np.ones(window))
+        labels, count = ndi.label(lines, np.ones((3, 3)))
+        if not count:
+            continue
+        keep = np.zeros(count + 1, bool)
+        widths = []
+        for i, box in enumerate(ndi.find_objects(labels), start=1):
+            length = box[axis].stop - box[axis].start
+            thick = (labels[box] == i).sum() / max(1, length)
+            # A ruled line crosses much of the page and stays thin all the way.
+            keep[i] = length > 0.3 * extent and thick < max(5.0, 0.006 * max(h, w))
+            if keep[i]:
+                widths.append(thick)
+        if not widths:
+            continue
+        thick = int(np.ceil(np.median(widths))) + 2
+        grow = (thick, 1) if axis == 1 else (1, thick)
+        mask = ndi.binary_dilation(keep[labels], np.ones((3, 3)))
+        bare = np.where(mask, 0.0, out)
+        mended = ndi.grey_closing(bare, size=tuple(g + 3 if g > 1 else 1 for g in grow))
+        out = np.where(mask, np.minimum(mended, out), out)
+    return out.astype(np.float32)
+
+
+def _drop_specks_and_edges(alpha: np.ndarray) -> np.ndarray:
+    """Remove paper grain, and page edges or fingers that touch the border."""
+    h, w = alpha.shape
+    labels, count = ndi.label(alpha > 0.25, np.ones((3, 3)))
+    if not count:
+        raise UnreadableImage("No writing was found. Use a dark pen and even light.")
+    areas = np.bincount(labels.ravel(), minlength=count + 1).astype(np.float64)
+    peaks = ndi.maximum(alpha, labels, np.arange(count + 1))
+    pen = max(1.5, pen_width(alpha))
+    keep = (areas >= 0.45 * pen * pen) & (peaks > 0.5)
+    for i, box in enumerate(ndi.find_objects(labels), start=1):
+        ys, xs = box
+        touches = ys.start == 0 or xs.start == 0 or ys.stop == h or xs.stop == w
+        big = (ys.stop - ys.start) > 0.25 * h or (xs.stop - xs.start) > 0.4 * w
+        solid = areas[i] > 0.35 * (ys.stop - ys.start) * (xs.stop - xs.start) and areas[i] > 60 * pen * pen
+        if touches and (big or solid):
+            keep[i] = False
+    keep[0] = False
+    if not keep.any():
+        raise UnreadableImage("No writing was found. Use a dark pen and even light.")
+    # Keep the soft edge around surviving strokes, not just their hard core.
+    near = ndi.binary_dilation(keep[labels], iterations=2)
+    return np.where(near, alpha, 0.0).astype(np.float32)
+
+
+# -- lines of writing ------------------------------------------------------------
+
+
+@dataclass
+class Line:
+    """One line of writing, straightened so its baseline is a level row."""
+
+    alpha: np.ndarray
+    baseline: float
+    x_height: float
+    top: int = 0
+    left: int = 0
+
+
+def find_lines(alpha: np.ndarray) -> List[Line]:
+    """Split a page of ink into straightened lines, top to bottom."""
+    page = _deskew(alpha)
+    mask = page > 0.4
+    if not mask.any():
+        return []
+    pitch = _line_pitch(mask)
+    tracks = _track_lines(page, pitch)
+    if not tracks:
+        return []
+    owner = _assign_ink(page, tracks, pitch)
+    lines = []
+    for i, track in enumerate(tracks, start=1):
+        line = _straighten(np.where(owner == i, page, 0.0), track, pitch)
+        if line is not None:
+            lines.append(line)
+    if not lines:
+        return []
+    typical = float(np.median([ln.x_height for ln in lines]))
+    ink = np.array([ln.alpha.sum() for ln in lines])
+    # Stray marks between lines can masquerade as a line of their own.
+    return [ln for ln, mass in zip(lines, ink) if mass > 2.0 * typical * max(1.5, 0.1 * typical)]
+
+
+def _deskew(alpha: np.ndarray) -> np.ndarray:
+    ys, xs = np.nonzero(alpha > 0.4)
+    if len(xs) < 50:
+        return alpha
+    if len(xs) > 50_000:
+        keep = np.linspace(0, len(xs) - 1, 50_000).astype(int)
+        ys, xs = ys[keep], xs[keep]
+    ys, xs = ys.astype(np.float32), xs - xs.mean(dtype=np.float32)
+
+    def sharpness(degrees: float) -> float:
+        rows = ys - np.tan(np.radians(degrees)) * xs
+        return float((np.bincount((rows - rows.min()).astype(np.int64)).astype(np.float64) ** 2).sum())
+
+    grid = np.arange(-8.0, 8.01, 0.5)
+    best = float(grid[int(np.argmax([sharpness(a) for a in grid]))])
+    fine = np.arange(best - 0.5, best + 0.51, 0.1)
+    angle = float(fine[int(np.argmax([sharpness(a) for a in fine]))])
+    if abs(angle) < 0.15:
+        return alpha
+    turned = Image.fromarray(alpha.astype(np.float32)).rotate(angle, Image.BICUBIC, expand=True)
+    return np.clip(np.asarray(turned), 0.0, 1.0)
+
+
+def _line_pitch(mask: np.ndarray) -> float:
+    """Distance between lines, from how the row totals repeat down the page."""
+    rows = mask.sum(1).astype(np.float64)
+    inked = np.nonzero(rows > 0)[0]
+    rows = rows[inked[0]: inked[-1] + 1]
+    labels, count = ndi.label(mask, np.ones((3, 3)))
+    heights = np.array([b[0].stop - b[0].start for b in ndi.find_objects(labels)], float)
+    areas = np.bincount(labels.ravel(), minlength=count + 1)[1:].astype(float)
+    order = np.argsort(heights)
+    # Height of the component holding the middle bit of ink: roughly one word.
+    typical = heights[order][np.searchsorted(np.cumsum(areas[order]), areas.sum() / 2)]
+    if len(rows) < 2.2 * typical:
+        return float(max(typical * 1.6, len(rows)))
+    smooth = ndi.gaussian_filter1d(rows - rows.mean(), max(1.0, typical * 0.08))
+    full = np.correlate(smooth, smooth, "full")[len(smooth) - 1:]
+    full = full / np.maximum(1, len(smooth) - np.arange(len(smooth)))
+    lo, hi = int(max(6, 0.7 * typical)), int(min(len(full) - 2, 5.0 * typical))
+    if hi <= lo + 2:
+        return float(typical * 1.6)
+    lags = np.arange(lo, hi)
+    peaks = [k for k in lags if full[k] >= full[k - 1] and full[k] >= full[k + 1] and full[k] > 0.12 * full[0]]
+    return float(peaks[0] if peaks else 1.6 * typical)
+
+
+def _track_lines(page: np.ndarray, pitch: float) -> List[np.ndarray]:
+    """Follow the dense middle of each line across the page, allowing drift."""
+    h, w = page.shape
+    step = max(1, int(pitch / 24))
+    small = np.asarray(
+        Image.fromarray(page).resize((max(4, w // step), max(4, h // step)), Image.BOX)
+    )
+    p = pitch / step
+    density = ndi.gaussian_filter(small, (0.17 * p, 1.6 * p), mode=("constant", "nearest"))
+    sh, sw = density.shape
+    total = ndi.gaussian_filter1d(density.sum(1), 0.08 * p)
+    reach = max(1, int(0.42 * p))
+    seeds = [
+        y for y in range(sh)
+        if total[y] > 0 and total[y] == total[max(0, y - reach): y + reach + 1].max()
+        and total[y] > 0.06 * total.max()
+    ]
+    tracks = []
+    for y0 in seeds:
+        col = int(np.argmax(density[max(0, y0 - 2): y0 + 3].sum(0)))
+        path = np.full(sw, float(y0), np.float32)
+        for direction in (1, -1):
+            y = float(y0)
+            for x in range(col, sw if direction > 0 else -1, direction):
+                lo, hi = int(max(0, y - 0.22 * p)), int(min(sh, y + 0.22 * p + 1))
+                window = density[lo:hi, x]
+                mass = float(window.sum())
+                if mass > 1e-3:
+                    target = float((window * np.arange(lo, hi)).sum() / mass)
+                    y += 0.25 * (target - y)
+                path[x] = y
+        track = ndi.gaussian_filter1d(path, 1.2 * p, mode="nearest")
+        tracks.append(np.interp(np.arange(w), (np.arange(sw) + 0.5) * step, (track + 0.5) * step))
+    tracks.sort(key=lambda t: float(t.mean()))
+    merged: List[np.ndarray] = []
+    for t in tracks:
+        if merged and float((t - merged[-1]).mean()) < 0.45 * pitch:
+            continue
+        merged.append(t)
+    return merged
+
+
+def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.ndarray:
+    """Give every bit of ink to a line. Tails and loops stay with their letter."""
+    h, w = page.shape
+    centres = np.stack(tracks)
+    nearest = np.zeros((h, w), np.int32)
+    rows = np.arange(h)[:, None]
+    bounds = [(centres[i] + 0.45 * (centres[i + 1] - centres[i])) for i in range(len(tracks) - 1)]
+    nearest += 1
+    for b in bounds:
+        # Loops hang further below a line than capitals rise above the next.
+        nearest += rows > (b + 0.12 * pitch)[None, :]
+    labels, count = ndi.label(page > 0.12, np.ones((3, 3)))
+    if not count:
+        return nearest
+    n = len(tracks)
+    flat = labels.ravel() * (n + 1) + nearest.ravel()
+    weight = np.bincount(flat, weights=page.ravel(), minlength=(count + 1) * (n + 1)).reshape(count + 1, n + 1)
+    # Weight by closeness to a line's middle: a loop reaching into the next
+    # line still has its body on its own line.
+    near = np.zeros((count + 1, n + 1))
+    for i in range(n):
+        d = np.abs(rows - centres[i][None, :]) < 0.24 * pitch
+        near[:, i + 1] = np.bincount(labels.ravel(), weights=(page * d).ravel(), minlength=count + 1)
+    score = near + 0.25 * weight
+    winner = score.argmax(1)
+    share = score.max(1) / np.maximum(score.sum(1), 1e-6)
+    owner = winner[labels]
+    # Two lines really touching: divide that component where the lines divide.
+    torn = (share < 0.72)[labels]
+    return np.where(torn, nearest, owner) * (labels > 0)
+
+
+def _straighten(ink: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Line]:
+    cols = np.nonzero(ink.max(0) > 0.4)[0]
+    if len(cols) < 4:
+        return None
+    x0, x1 = max(0, int(cols[0]) - 4), min(ink.shape[1], int(cols[-1]) + 5)
+    up, down = int(1.25 * pitch), int(1.15 * pitch)
+    level = track[x0:x1]
+    rows = np.arange(-up, down, dtype=np.float32)[:, None] + level[None, :].astype(np.float32)
+    xs = np.broadcast_to(np.arange(x0, x1, dtype=np.float32)[None, :], rows.shape)
+    flat = ndi.map_coordinates(ink, [rows, xs], order=1, mode="constant")
+    if float(flat.max()) < 0.4:
+        return None
+    base, x_height = body_guesses(flat)[0]
+    inked = np.nonzero(flat.max(1) > 0.2)[0]
+    top, bottom = max(0, inked[0] - 3), min(len(flat), inked[-1] + 4)
+    return Line(flat[top:bottom], base - top, x_height, top=int(level.mean() - up + top), left=x0)
+
+
+def body_guesses(alpha: np.ndarray) -> List[Tuple[float, float]]:
+    """Likely ``(baseline, x_height)`` pairs, best first.
+
+    Most ink lies between the baseline and the tops of letters like "a" and "n",
+    so that band stands out in the row totals. Big loops can hide it, which is
+    why this offers several readings for the aligner to choose between.
+    """
+    rows = ndi.gaussian_filter1d((alpha > 0.4).sum(1).astype(np.float64), 0.8)
+    inked = np.nonzero(rows > 0)[0]
+    if len(inked) < 4:
+        return [(float(alpha.shape[0]) * 0.7, max(4.0, float(alpha.shape[0]) * 0.4))]
+    lo, hi = int(inked[0]), int(inked[-1]) + 1
+    peak = int(np.argmax(rows))
+    bands = [_contrast_band(rows, lo, hi)]
+    for share in (0.5, 0.35, 0.7):
+        top, bottom = peak, peak
+        while top > lo and rows[top - 1] >= share * rows[peak]:
+            top -= 1
+        while bottom < hi - 1 and rows[bottom + 1] >= share * rows[peak]:
+            bottom += 1
+        bands.append((top, bottom + 1))
+    guesses: List[Tuple[float, float]] = []
+    for top, bottom in bands:
+        height = float(max(4, bottom - top))
+        for size in (1.0, 0.75, 1.35):
+            guess = (float(bottom), height * size)
+            if all(abs(guess[0] - b) > 0.12 * h or abs(guess[1] / h - 1) > 0.1 for b, h in guesses):
+                guesses.append(guess)
+    # Plain readings first, stretched ones after.
+    plain = {(float(b), float(max(4, b - t))) for t, b in bands}
+    return sorted(guesses, key=lambda g: g not in plain)
+
+
+def _contrast_band(rows: np.ndarray, lo: int, hi: int) -> Tuple[int, int]:
+    """The rows whose average most exceeds the average of the rest."""
+    cum = np.concatenate([[0.0], np.cumsum(rows)])
+    span = hi - lo
+    tops = np.arange(lo, hi - 2)[:, None]
+    bottoms = np.arange(lo + 1, hi + 1)[None, :]
+    size = bottoms - tops
+    ok = size >= max(3, span // 6)
+    safe = np.maximum(size, 1)
+    inside = (cum[bottoms] - cum[tops]) / safe
+    outside = (cum[hi] - cum[bottoms] + cum[tops] - cum[lo]) / np.maximum(1, span - safe)
+    gain = np.where(ok, (inside - outside) * np.sqrt(safe), -np.inf)
+    i, j = np.unravel_index(int(np.argmax(gain)), gain.shape)
+    return int(tops[i, 0]), int(bottoms[0, j])

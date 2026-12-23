@@ -1,0 +1,403 @@
+"""Write new words out of pieces of real ones.
+
+Works like the speech engines that splice recordings of a real voice. For each
+word it considers every sample of every letter and finds the cheapest chain:
+staying inside a word the person actually wrote is free, hopping to another
+word costs more the worse the two strokes would meet, and letters taken from a
+similar neighbourhood are preferred. So "the" usually comes out as a "the" they
+wrote, "thermal" reuses "the" plus the best-fitting rest, and letters used a
+moment ago step aside so nothing looks stamped.
+
+Lengths are in x-heights (the height of an "x" is 1) until the page is drawn,
+so a small preview and a 300 dpi print have exactly the same layout.
+"""
+
+from __future__ import annotations
+
+import functools
+from collections import OrderedDict, defaultdict
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage as ndi
+
+from .fonts import default_font_path
+from .hand import Hand, Word
+from .ink import pen_width
+from .split import BODY, NOBODY, PROFILE_ROWS, body, clearance, owners, profile
+
+HOP = 0.55  # price of leaving a written word mid-way
+TIRED = 1.7  # price of a letter used just now, fading over the next line or so
+MOST = 72  # samples of one letter worth weighing at a time
+BLEND = 0.55  # how far from a join its height may be eased into its neighbour
+
+_END, _GAP, _JOIN = 0, 1, 2
+_ROUND, _TALL, _TAIL, _HIGH = set("acdegoqs"), set("bdfhklt"), set("gjpqyzf"), set("orvwb")
+
+
+@dataclass
+class Piece:
+    """A run of neighbouring letters lifted from one written word."""
+
+    word: Word
+    start: int
+    stop: int
+    x: float = 0.0  # where its first split lands, from the start of the new word
+    ease_left: float = 0.0  # raise its ends so the strokes meet
+    ease_right: float = 0.0
+    tied_left: bool = False  # whether a stroke carries on past each end
+    tied_right: bool = False
+
+    @property
+    def width(self) -> float:
+        return (self.word.cuts[self.stop] - self.word.cuts[self.start]) / self.word.x_height
+
+
+@dataclass
+class Written:
+    """One new word, laid out but not yet drawn."""
+
+    pieces: List[Piece]
+    edges: Tuple[np.ndarray, np.ndarray]  # outline, see split.profile
+    missing: List[str] = field(default_factory=list)
+
+    @property
+    def left(self) -> float:
+        return float(self.edges[0].min(initial=np.inf)) if np.isfinite(self.edges[0]).any() else 0.0
+
+    @property
+    def right(self) -> float:
+        return float(self.edges[1].max(initial=-np.inf)) if np.isfinite(self.edges[1]).any() else 0.0
+
+    def follow(self, previous: "Written", space: float) -> float:
+        """How far after ``previous``'s origin this word starts."""
+        gap = body(*previous.edges)[1] + space - body(*self.edges)[0]
+        crowded = 0.3 * space - clearance(previous.edges[1], self.edges[0])
+        return max(gap, crowded)
+
+
+class Scribe:
+    """A hand indexed for writing. Build once, then call :meth:`write` per word."""
+
+    def __init__(self, hand: Optional[Hand]) -> None:
+        self.hand = hand
+        self.words = [w for w in hand.words if w.status == "ok" and w.x_height > 0] if hand else []
+        spots = [(k, i) for k, w in enumerate(self.words) for i in range(len(w.text))]
+        self._word = np.array([k for k, _ in spots], np.int64)
+        self._at = np.array([i for _, i in spots], np.int64)
+        by_char: Dict[str, List[int]] = defaultdict(list)
+        n = len(spots)
+        self._before, self._after = np.empty(n, "<U1"), np.empty(n, "<U1")
+        self._score = np.ones(n)
+        self._enter, self._leave = np.zeros((n, 4)), np.zeros((n, 4))
+        self._pen = np.zeros(n)
+        met: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0])
+        self._gaps: Dict[str, List[float]] = defaultdict(list)
+        for s, (k, i) in enumerate(spots):
+            w = self.words[k]
+            by_char[w.text[i]].append(s)
+            self._before[s] = w.text[i - 1] if i else ""
+            self._after[s] = w.text[i + 1] if i + 1 < len(w.text) else ""
+            if w.scores:
+                self._score[s] = w.scores[i]
+            self._pen[s] = w.pen
+            if i and w.joins:
+                join = w.joins[i - 1]
+                state = [_JOIN, *join] if len(join) == 3 else [_GAP, *(join[:1] or [0.2]), 0.0, 0.0]
+                self._enter[s] = state
+                self._leave[s - 1] = state
+                pair = w.text[i - 1] + w.text[i]
+                for key in (pair, w.text[i - 1], ""):
+                    met[key][0] += len(join) == 3
+                    met[key][1] += 1
+                if len(join) == 1:
+                    self._gaps[pair].append(join[0])
+                    self._gaps[""].append(join[0])
+        self._by_char = {c: np.array(v) for c, v in by_char.items()}
+        self._met = dict(met)
+        self._tired = np.zeros(n)
+        self.pen = float(np.median([w.pen for w in self.words])) if self.words else 0.13
+        self.lean = float(np.median([w.slant for w in self.words])) if self.words else 0.05
+        spaces = [w.space for w in self.words if w.space > 0]
+        self.space = float(np.clip(np.median(spaces), 0.55, 2.2)) if len(spaces) >= 5 else 1.05
+        self._cut: "OrderedDict[str, tuple]" = OrderedDict()
+        self._lifted: "OrderedDict[tuple, tuple]" = OrderedDict()
+
+    def knows(self, ch: str) -> bool:
+        return ch in self._by_char
+
+    def join_chance(self, a: str, b: str) -> float:
+        """How likely this person is to join ``a`` to ``b``, from what they wrote."""
+        guess = 0.0
+        for key, trust in (("", 1.0), (a, 2.0), (a + b, 1.0)):
+            joined, seen = self._met.get(key, (0.0, 0.0))
+            guess = (joined + trust * guess) / (seen + trust)
+        return guess
+
+    # -- choosing ---------------------------------------------------------------
+
+    def write(self, text: str, rng: np.random.Generator, variation: float = 1.0) -> Written:
+        """Compose one word (no spaces) from this hand, or the built-in font."""
+        pieces: List[Piece] = []
+        missing: List[str] = []
+        i = 0
+        while i < len(text):
+            if not self.knows(text[i]):
+                if text[i] not in missing:
+                    missing.append(text[i])
+                pieces.append(Piece(font_letter(text[i]), 0, 1))
+                i += 1
+                continue
+            j = i
+            while j < len(text) and self.knows(text[j]):
+                j += 1
+            pieces += self._chain(text, i, j, rng, variation)
+            i = j
+        return self._place(pieces, missing, rng, variation)
+
+    def _chain(self, text: str, start: int, stop: int, rng, variation: float) -> List[Piece]:
+        """Cheapest chain of samples for ``text[start:stop]``."""
+        layers, costs, backs = [], [], []
+        for p in range(start, stop):
+            ids = self._by_char[text[p]]
+            own = self._fit(ids, text[p - 1] if p else "", text[p + 1] if p + 1 < len(text) else "")
+            own = own + 0.35 * variation * rng.gumbel(size=len(ids))
+            if len(ids) > MOST:
+                keep = np.zeros(len(ids), bool)
+                keep[np.argpartition(own, MOST)[:MOST]] = True
+                if layers:  # never drop the letter that carries straight on
+                    keep |= np.isin(ids, layers[-1] + 1) & (self._at[ids] > 0)
+                ids, own = ids[keep], own[keep]
+            if not layers:
+                costs.append(own)
+                backs.append(np.zeros(len(ids), np.int64))
+            else:
+                step = self._hops(layers[-1], ids, self.join_chance(text[p - 1], text[p]))
+                total = costs[-1][:, None] + step
+                best = total.argmin(0)
+                backs.append(best)
+                costs.append(total[best, np.arange(len(ids))] + own)
+            layers.append(ids)
+        k = int(costs[-1].argmin())
+        picked = []
+        for ids, back in zip(reversed(layers), reversed(backs)):
+            picked.append(int(ids[k]))
+            k = int(back[k])
+        picked.reverse()
+        self._tired *= 0.985 ** len(picked)
+        self._tired[picked] += 1.0
+        pieces: List[Piece] = []
+        for s in picked:
+            w, i = self.words[self._word[s]], int(self._at[s])
+            last = pieces[-1] if pieces else None
+            if last is not None and last.word is w and last.stop == i:
+                last.stop = i + 1
+            else:
+                pieces.append(Piece(w, i, i + 1))
+        return pieces
+
+    def _fit(self, ids: np.ndarray, before: str, after: str) -> np.ndarray:
+        """How badly each sample suits this spot, before considering its neighbours."""
+        return (0.8 * (1.0 - self._score[ids]) + TIRED * self._tired[ids]
+                + _strangeness(self._before[ids], before, leaving=True)
+                + _strangeness(self._after[ids], after, leaving=False)
+                + 2.5 * np.abs(np.log(np.maximum(self._pen[ids], 0.02) / max(self.pen, 0.02))))
+
+    def _hops(self, a: np.ndarray, b: np.ndarray, chance: float) -> np.ndarray:
+        """Cost of following each sample in ``a`` with each in ``b``."""
+        out, into = self._leave[a][:, None], self._enter[b][None]
+        both = (out[..., 0] == _JOIN) & (into[..., 0] == _JOIN)
+        neither = (out[..., 0] != _JOIN) & (into[..., 0] != _JOIN)
+        height = (out[..., 1] - into[..., 1]) / 0.16
+        slope = np.abs(out[..., 2] - into[..., 2])
+        thick = np.abs(out[..., 3] - into[..., 3]) / 0.12
+        meet = np.minimum(height**2, 9.0) * 0.5 + np.minimum(slope, 3.0) * 0.22 + np.minimum(thick, 3.0) * 0.12
+        cost = np.where(both, HOP + meet + 1.8 * (1.0 - chance),
+                        np.where(neither, 0.45 * HOP + 2.6 * chance, HOP + 0.8 + 1.0 * chance))
+        natural = (b[None] == a[:, None] + 1) & (self._word[a][:, None] == self._word[b][None])
+        return np.where(natural, 0.0, cost)
+
+    # -- placing ----------------------------------------------------------------
+
+    def _place(self, pieces: List[Piece], missing: List[str], rng, variation: float) -> Written:
+        x = 0.0
+        for prev, piece in zip([None, *pieces], pieces):
+            if prev is None:
+                continue
+            x = prev.x + prev.width
+            out = prev.word.joins[prev.stop - 1] if prev.stop < len(prev.word.text) and prev.word.joins else None
+            into = piece.word.joins[piece.start - 1] if piece.start > 0 and piece.word.joins else None
+            joined_out, joined_in = out is not None and len(out) == 3, into is not None and len(into) == 3
+            if joined_out and joined_in:
+                middle = 0.5 * (out[0] + into[0])
+                prev.ease_right, piece.ease_left = middle - out[0], middle - into[0]
+                prev.tied_right = piece.tied_left = True
+                piece.x = x
+                continue
+            a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
+            right, left = self.outline(prev)[1] - prev.width, self.outline(piece)[0]
+            room = clearance(right, left)
+            if joined_out or joined_in:
+                # One loose end: run it into the other letter's ink.
+                level = int((2.6 - (out if joined_out else into)[0]) * 10)
+                band = slice(max(0, level - 3), level + 4)
+                near, far = right[band], left[band]
+                touch = (far[np.isfinite(far)].min(initial=np.inf)) - (near[np.isfinite(near)].max(initial=-np.inf))
+                want = -0.04 - touch if np.isfinite(touch) else -room
+                piece.x = x + max(want, -0.12 - room)
+            else:
+                if self.words and self.join_chance(a, b) > 0.5:
+                    # They'd be joined, so let the bodies touch and loops overlap.
+                    piece.x = x - 0.05 - clearance(right, left, BODY)
+                else:
+                    piece.x = x + self._gap(a, b) + 0.05 * variation * float(rng.normal()) - room
+        sides = [(left + p.x, right + p.x) for p in pieces for left, right in [self.outline(p)]]
+        if not sides:
+            nothing = np.full(PROFILE_ROWS, np.inf)
+            return Written([], (nothing, -nothing), missing)
+        return Written(pieces, (np.min([a for a, _ in sides], 0), np.max([b for _, b in sides], 0)), missing)
+
+    def _gap(self, a: str, b: str) -> float:
+        everyone = self._gaps.get("") or [0.16]
+        usual = float(np.median(everyone))
+        own = self._gaps.get(a + b)
+        if not own:
+            return usual
+        return float((np.sum(own) + 2.0 * usual) / (len(own) + 2.0))
+
+    # -- letters lifted from words --------------------------------------------------
+
+    def letters(self, word: Word) -> Tuple[np.ndarray, np.ndarray, list]:
+        """``(ink, owner of each pixel, outline of each letter)`` for a written word."""
+        if word.id in self._cut:
+            self._cut.move_to_end(word.id)
+            return self._cut[word.id]
+        if word.source == _FONT:
+            ink = _font_ink(word.text)
+        else:
+            ink = self.hand.ink(word).astype(np.float32) / 255.0
+        owner = owners(ink, word.text, word.cuts, word.baseline, word.x_height, word.slant)
+        outlines = [profile(owner == i, word.baseline, word.x_height, word.slant) for i in range(len(word.text))]
+        self._cut[word.id] = (ink, owner, outlines)
+        while len(self._cut) > 600:
+            self._cut.popitem(last=False)
+        return self._cut[word.id]
+
+    def outline(self, piece: Piece) -> Tuple[np.ndarray, np.ndarray]:
+        """Left and right edges of a piece, measured from its first split."""
+        outlines = self.letters(piece.word)[2][piece.start: piece.stop]
+        zero = piece.word.cuts[piece.start] / piece.word.x_height
+        return (np.min([o[0] for o in outlines], 0) - zero, np.max([o[1] for o in outlines], 0) - zero)
+
+    def lift(self, piece: Piece) -> np.ndarray:
+        """The piece's own ink, plus a sliver of any stroke it's tied on by."""
+        w = piece.word
+        ink, owner, _ = self.letters(w)
+        keep = (owner >= piece.start) & (owner < piece.stop)
+        keep |= (owner == NOBODY) & ndi.binary_dilation(keep, np.ones((3, 3)))
+        for tied, cut, join, beyond in (
+            (piece.tied_left, piece.start, piece.start - 1, piece.start - 1),
+            (piece.tied_right, piece.stop, piece.stop - 1, piece.stop),
+        ):
+            if not tied:
+                continue
+            height, _, thick = w.joins[join]
+            ys, xs = np.nonzero(owner == beyond)
+            up = w.baseline - ys - 0.5
+            past = (xs + 0.5 - w.slant * up - w.cuts[cut]) / w.x_height
+            near = (np.abs(past) < 0.12) & (np.abs(up / w.x_height - height) < 0.2 + thick)
+            keep[ys[near], xs[near]] = True
+        return np.where(keep, ink, 0.0)
+
+    def lifted(self, piece: Piece) -> Tuple[np.ndarray, int, int]:
+        """:meth:`lift` cropped to its ink, with the crop's left and top. Cached."""
+        key = (piece.word.id, piece.start, piece.stop, piece.tied_left, piece.tied_right)
+        if key in self._lifted:
+            self._lifted.move_to_end(key)
+            return self._lifted[key]
+        ink = self.lift(piece)
+        rows, cols = np.nonzero(ink.max(1) > 0.02)[0], np.nonzero(ink.max(0) > 0.02)[0]
+        if len(rows):
+            x0, y0 = max(0, int(cols[0]) - 1), max(0, int(rows[0]) - 1)
+            found = (np.ascontiguousarray(ink[y0: rows[-1] + 2, x0: cols[-1] + 2], np.float32), x0, y0)
+        else:
+            found = (np.zeros((0, 0), np.float32), 0, 0)
+        self._lifted[key] = found
+        while len(self._lifted) > 1500:
+            self._lifted.popitem(last=False)
+        return found
+
+
+def _strangeness(seen: np.ndarray, wanted: str, leaving: bool) -> np.ndarray:
+    """Cost of a sample whose neighbour was ``seen`` where ``wanted`` is needed."""
+    same = seen == wanted
+    edge = (seen == "") != (wanted == "")
+    kind = np.array([_kind(c, leaving) == _kind(wanted, leaving) for c in seen.tolist()], bool)
+    return np.where(same, 0.0, np.where(edge, 0.75, np.where(kind, 0.22, 0.42)))
+
+
+@functools.lru_cache(maxsize=512)
+def _kind(ch: str, leaving: bool) -> str:
+    """Letters that push their neighbour's pen the same way."""
+    if not ch or not ch.isalpha():
+        return ch and "mark"
+    if ch.isupper():
+        return "capital"
+    if leaving:
+        return "high" if ch in _HIGH else "tail" if ch in _TAIL else "low"
+    return "round" if ch in _ROUND else "tall" if ch in _TALL else "tail" if ch in _TAIL else "short"
+
+
+# -- characters the hand hasn't learned -------------------------------------------------
+
+_FONT = "font"
+_FONT_X = 64.0
+
+
+@functools.lru_cache(maxsize=512)
+def font_letter(ch: str) -> Word:
+    """A stand-in from the built-in font, shaped like a stored word."""
+    ink = _font_ink(ch)
+    cols = np.nonzero(ink.max(0) > 0.1)[0]
+    lo, hi = (float(cols[0]), float(cols[-1] + 1)) if len(cols) else (0.0, 0.5 * _FONT_X)
+    return Word(
+        id=f"font-{ord(ch):x}", text=ch, ink="", w=ink.shape[1], h=ink.shape[0], baseline=_font()[1],
+        x_height=_FONT_X, slant=0.0, pen=pen_width(ink) / _FONT_X, cuts=[lo, hi], source=_FONT,
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _font() -> Tuple[ImageFont.FreeTypeFont, float]:
+    path = str(default_font_path())
+    probe = ImageFont.truetype(path, 200)
+    x_height = -probe.getbbox("x", anchor="ls")[1]
+    font = ImageFont.truetype(path, round(200 * _FONT_X / x_height))
+    return font, float(int(2.9 * _FONT_X))
+
+
+@functools.lru_cache(maxsize=512)
+def _font_ink(ch: str) -> np.ndarray:
+    font, base = _font()
+    box = font.getbbox(ch, anchor="ls")
+    im = Image.new("L", (int(box[2] - min(0, box[0])) + 24, int(4.6 * _FONT_X)), 0)
+    ImageDraw.Draw(im).text((12 - min(0, box[0]), base), ch, font=font, fill=255, anchor="ls")
+    return np.asarray(im, np.float32) / 255.0
+
+
+@functools.lru_cache(maxsize=8)
+def _cached(path: str, revision: int) -> Scribe:
+    return Scribe(Hand(path))
+
+
+def scribe_for(hand: Optional[Hand]) -> Scribe:
+    """A scribe for this hand, reused while the hand hasn't changed."""
+    if hand is None:
+        return Scribe(None)
+    scribe = _cached(str(hand.path), hand.revision)
+    scribe._tired[:] = 0.0
+    return scribe
+
+
+__all__ = ["BLEND", "Piece", "Scribe", "Sequence", "Written", "font_letter", "scribe_for"]

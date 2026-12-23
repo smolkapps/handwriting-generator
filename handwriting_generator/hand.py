@@ -77,8 +77,10 @@ class Word:
     writing (``slant`` = pixels right per pixel up) crosses the baseline.
 
     ``joins`` describes each interior cut as ``[height, slope, thickness]`` of
-    the stroke crossing it, or ``[gap]`` when the pen was lifted there. All are
-    in x-heights, so they compare across pages and pens.
+    the stroke crossing it, or ``[gap]`` when the pen was lifted there. ``pen`` is
+    the stroke width, ``lift`` how far the word sits above its line, and
+    ``space`` the gap to the next word. All are in x-heights, so they compare
+    across pages and pens.
     """
 
     id: str
@@ -99,6 +101,7 @@ class Word:
     source: str = ""
     line: int = 0
     lift: float = 0.0
+    space: float = 0.0
 
     @classmethod
     def from_json(cls, raw: Dict[str, Any]) -> "Word":
@@ -142,6 +145,7 @@ class Word:
             source=str(raw.get("source") or "")[:32],
             line=int(_number(raw.get("line"), 0)),
             lift=_number(raw.get("lift"), 0.0),
+            space=_number(raw.get("space"), 0.0),
         )
 
 
@@ -163,6 +167,7 @@ class NewWord:
     reason: str = ""
     line: int = 0
     lift: float = 0.0
+    space: float = 0.0
 
 
 def default_home() -> Path:
@@ -397,6 +402,7 @@ class Hand:
                     scores=[round(float(s), 3) for s in n.scores],
                     score=round(float(n.score), 3), status=n.status, reason=n.reason,
                     source=source, line=int(n.line), lift=round(float(n.lift), 3),
+                    space=round(float(n.space), 3),
                 ))
             with self._edit() as meta:
                 meta["sources"][source] = {

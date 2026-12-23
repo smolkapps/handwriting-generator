@@ -1,16 +1,27 @@
-"""Learn letters from captured writing. (Placeholder splits; the real engine replaces this.)"""
+"""Learn a handwriting from what someone wrote and what it says."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+import re
+import unicodedata
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .align import Match, View, align, fit_view, look, read_line
 from .errors import HandwritingError
-from .hand import Hand, NewWord, Word
-from .photo import open_photo
+from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
+from .ink import Line, body_guesses, find_lines, ink_from_photo, lean, pen_width
+from .letters import ROWS, UNIT, LetterModel, model
+from .photo import Crop, open_photo
+from .split import NOBODY, body, describe_joins, owners, profile, settle_cuts
+
+_STORE_X = 64.0  # ink is kept at most this many pixels per x-height
+_DRAW_X = 48.0  # on-screen strokes are drawn at this size
+
+SURE, USABLE = 0.42, 0.13  # typical letter likeness for "learned" and "check this one"
 
 
 @dataclass
@@ -19,56 +30,301 @@ class LearnReport:
     skipped: List[Dict[str, str]] = field(default_factory=list)
 
 
+def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn: int = 0) -> LearnReport:
+    """Learn from a photo or scan of writing, given what it says.
+
+    Line breaks in ``text`` don't matter. Words that can't be found on the page
+    are skipped and reported, never guessed.
+    """
+    words = clean_text(text).split()
+    if not words:
+        raise HandwritingError("Type what the page says so each letter can be matched.")
+    page = ink_from_photo(np.asarray(open_photo(image, crop=crop, turn=turn)))
+    lines = find_lines(page)
+    if not lines:
+        raise HandwritingError("No lines of writing were found in that photo.")
+    found, missed = _read_page(model(), lines, words, _usual_lean(hand))
+    report = LearnReport(skipped=[{"text": w, "reason": "It couldn't be found on the page."} for w in missed])
+    if not found:
+        raise HandwritingError(
+            "The words didn't match the writing in the photo. Check the text, or crop to just the writing."
+        )
+    report.added = hand.add_words("photo", found)
+    return report
+
+
 def learn_strokes(hand: Hand, words: Sequence[Dict[str, Any]]) -> LearnReport:
+    """Learn from words written on screen, one entry per word (see studio-api.md)."""
     report, new = LearnReport(), []
-    for w in words:
-        pts = [p for s in w["strokes"] for p in s]
-        if len(pts) < 2:
-            report.skipped.append({"text": w["text"], "reason": "Nothing was written."})
+    usual = _usual_lean(hand)
+    for entry in words:
+        text = clean_text(str(entry["text"])).strip()
+        drawn = _draw_strokes(entry)
+        if not text or " " in text or drawn is None:
+            report.skipped.append({"text": text, "reason": "Nothing was written."})
             continue
-        x0, y0 = min(p[0] for p in pts) - 6, min(p[1] for p in pts) - 6
-        size = (int(max(p[0] for p in pts) - x0 + 6), int(max(p[1] for p in pts) - y0 + 6))
-        im = Image.new("L", size, 0)
-        d = ImageDraw.Draw(im)
-        for s in w["strokes"]:
-            d.line([(p[0] - x0, p[1] - y0) for p in s], fill=255, width=max(2, int(w["pen"])))
-        n = len(w["text"])
-        new.append(NewWord(
-            text=w["text"], ink=np.asarray(im), baseline=w["baseline"] - y0, x_height=w["x_height"],
-            slant=0.0, pen=w["pen"] / w["x_height"], cuts=list(np.linspace(0, size[0], n + 1)),
-            joins=[[0.3, 0.1, 0.1]] * (n - 1), scores=[0.9] * n, score=0.9,
-            status="review" if n > 9 else "ok",
-            reason="Check where the letters split." if n > 9 else "",
-        ))
+        ink, base, x_height = drawn
+        tilt = _settle_lean(lean(ink), usual, len(text))
+        guesses = [(base, x_height), (base, 0.75 * x_height), (base, 1.3 * x_height), *body_guesses(ink)]
+        view, found, _ = read_line(model(), ink, [text], tilt, guesses)
+        made = _file_line(ink, view, found, 0, view.x_height, pen_width(ink))
+        if made:
+            new += [w for _, w in made]
+        else:
+            report.skipped.append({"text": text, "reason": "The letters couldn't be told apart."})
     report.added = hand.add_words("screen", new)
     return report
 
 
-def learn_photo(hand: Hand, image: bytes, text: str, *, crop=None, turn: int = 0) -> LearnReport:
-    im = open_photo(image, crop=crop, turn=turn)
-    words = text.split()
-    if not words:
-        raise HandwritingError("Type what the page says so each letter can be matched.")
-    im.thumbnail((900, 900))
-    ink = 255 - np.asarray(im)
-    n = len(words[0])
-    return LearnReport(added=hand.add_words("photo", [NewWord(
-        text=words[0], ink=ink, baseline=ink.shape[0] * 0.7, x_height=ink.shape[0] * 0.3, slant=0.0,
-        pen=0.1, cuts=list(np.linspace(0, ink.shape[1], n + 1)), joins=[[0.3, 0.1, 0.1]] * (n - 1),
-        scores=[0.9] * n, score=0.9)]))
+def edit_word(
+    hand: Hand, word_id: str, *, cuts: Optional[Sequence[float]] = None, text: Optional[str] = None,
+) -> Word:
+    """Apply someone's correction. What a person confirms is always trusted."""
+    word = hand.word(word_id)
+    ink = hand.ink(word).astype(np.float32) / 255.0
+    if text is not None and clean_text(text).strip() != word.text:
+        text = clean_text(text).strip()
+        if not text or " " in text or len(text) > MAX_WORD_LETTERS:
+            raise HandwritingError("Type the one word that is written here.")
+        _, found, _ = read_line(model(), ink, [text], word.slant, [(word.baseline, word.x_height)])
+        if found[0] is not None:
+            view = look(ink, word.baseline, word.x_height, word.slant)
+            again, _ = align(model().read(view.image), view.image, [text])
+            guess = view.to_source((again[0] or found[0]).cuts)
+        else:
+            guess = np.linspace(0.0, word.w, len(text) + 1)
+        word = replace(word, text=text, cuts=[float(c) for c in guess])
+    if cuts is not None:
+        cuts = [float(c) for c in cuts]
+        if len(cuts) != len(word.text) + 1 or any(b <= a for a, b in zip(cuts, cuts[1:])):
+            raise HandwritingError("Each letter needs its own space between two splits.")
+        if cuts[0] < -word.w or cuts[-1] > 2 * word.w:
+            raise HandwritingError("A split is outside the word.")
+        word = replace(word, cuts=cuts)
+    owner = owners(ink, word.text, word.cuts, word.baseline, word.x_height, word.slant)
+    joins = describe_joins(ink, owner, word.cuts, word.baseline, word.x_height, word.slant)
+    return hand.replace_word(replace(word, joins=joins, scores=[], score=1.0, status="ok", reason=""))
+
+
+_TYPED = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
+          "\u2026": "...", "\u00a0": " ", "\u2212": "-", "\u00b4": "'", "`": "'"}
+
+
+def clean_text(text: str) -> str:
+    """Undo smart quotes, dashes and accents that differ from what a pen writes."""
+    text = unicodedata.normalize("NFC", text)
+    text = "".join(_TYPED.get(c, c) for c in text)
+    return re.sub(r"[^\S\n]+", " ", "".join(c for c in text if c == "\n" or c == "\t" or ord(c) >= 32))
+
+
+# -- pages ------------------------------------------------------------------------
+
+
+def _read_page(
+    m: LetterModel, lines: List[Line], words: List[str], usual: Optional[float],
+) -> Tuple[List[NewWord], List[str]]:
+    """Match a page's text to its lines, wherever the writer broke them."""
+    leans = np.array([lean(ln.alpha) for ln in lines])
+    ink = np.array([ln.alpha.sum() for ln in lines])
+    order = np.argsort(leans)
+    middle = float(leans[order][np.searchsorted(np.cumsum(ink[order]), ink.sum() / 2)])
+    middle = _settle_lean(middle, usual, 60)
+    leans = np.clip(leans, middle - 0.12, middle + 0.12)
+    views = [fit_view(m, ln.alpha, t, body_guesses(ln.alpha)) for ln, t in zip(lines, leans)]
+    # One person writes one size on one page: let good lines settle doubtful ones.
+    sizes = np.array([v.x_height for v, _ in views])
+    costs = np.array([c for _, c in views])
+    typical = float(np.median(sizes[costs <= np.median(costs)]))
+    for i, (view, cost) in enumerate(views):
+        if not 0.75 < view.x_height / typical < 1.33:
+            tries = [(b, typical) for b, _ in body_guesses(lines[i].alpha)] + [(view.baseline, typical)]
+            views[i] = min((fit_view(m, lines[i].alpha, leans[i], tries), (view, cost + 0.35)), key=lambda t: t[1])
+    where = _spread_words(m, [v for v, _ in views], words)
+    read = []
+    for i, ln in enumerate(lines):
+        mine = [k for k, at in enumerate(where) if at == i]
+        if mine:
+            view = views[i][0]
+            view, found, _ = read_line(
+                m, ln.alpha, [words[k] for k in mine], leans[i], [(view.baseline, view.x_height)],
+            )
+            read.append((i, mine, view, found))
+    if not read:
+        return [], words
+    # Lines on one page share a pen, and differ in size far less than one line's
+    # few letters suggest, so mostly trust the page.
+    pen = float(np.median([pen_width(lines[i].alpha) for i, *_ in read]))
+    page_size = float(np.median([v.x_height for _, _, v, _ in read]))
+    made: List[NewWord] = []
+    seen = set()
+    for i, mine, view, found in read:
+        size = page_size * (view.x_height / page_size) ** 0.35
+        new = _file_line(lines[i].alpha, view, found, i, size, pen)
+        made += [w for _, w in new]
+        seen |= {mine[k] for k, _ in new}
+    return made, [w for k, w in enumerate(words) if k not in seen]
+
+
+def _spread_words(m: LetterModel, views: List[View], words: List[str]) -> List[Optional[int]]:
+    """Which line each word is on, from aligning the whole text to the whole page."""
+    gap = np.zeros((ROWS, 2 * UNIT), np.float32)
+    strip, starts, x = [], [], 0
+    for v in views:
+        starts.append(x)
+        strip += [v.image, gap]
+        x += v.image.shape[1] + gap.shape[1]
+    page = np.concatenate(strip, 1)
+    found, _ = align(m.read(page), page, words, band=0.16 if len(views) > 3 else None)
+    edges = np.array(starts[1:] + [x])
+    return [None if f is None else int(np.searchsorted(edges, 0.5 * (f.cuts[0] + f.cuts[-1]), "right"))
+            for f in found]
+
+
+# -- filing letters -----------------------------------------------------------------
+
+
+def _file_line(
+    ink: np.ndarray, view: View, found: Sequence[Optional[Match]], line: int, size: float, pen: float,
+) -> List[Tuple[int, NewWord]]:
+    """Cut the matched words out of a line, each with its own ink and nobody else's.
+
+    Returns ``(position in found, word)`` for every word worth keeping.
+    """
+    matches = [f for f in found if f is not None]
+    if not matches:
+        return []
+    base, tilt = view.baseline, view.lean
+    spans = [settle_cuts(ink, view.to_source(f.cuts), base, size, tilt) for f in matches]
+    # Lay out every letter on the line, with a stand-in wherever ink belongs to no
+    # word, so a neighbour's tail or a crossed-out word is never filed as a letter.
+    text, cuts, first = "", [], []
+    for k, (f, span) in enumerate(zip(matches, spans)):
+        if k == 0 or span[0] - spans[k - 1][-1] > 0.9 * size:
+            left = -1e6 if k == 0 else spans[k - 1][-1] + 0.3 * size
+            text += "\0"
+            cuts.append(left)
+            cuts.append(span[0] - (0.35 if k else 0.5) * size)
+        else:
+            cuts.append(0.5 * (spans[k - 1][-1] + span[0]))
+        first.append(len(text))
+        text += f.text
+        cuts += span[1:-1]
+    text += "\0"
+    cuts += [spans[-1][-1] + 0.5 * size, 1e6]
+    if len(text) >= NOBODY:
+        return []
+    owner = owners(ink, text, cuts, base, size, tilt)
+    made: List[Tuple[int, NewWord]] = []
+    edges = []
+    for k, (f, span) in enumerate(zip(matches, spans)):
+        mine = (owner >= first[k]) & (owner < first[k] + len(f.text))
+        edges.append(body(*profile(mine, base, size, tilt)))
+        rows, cols = np.nonzero(mine.any(1))[0], np.nonzero(mine.any(0))[0]
+        if not len(rows):
+            continue
+        y0, y1 = max(0, rows[0] - 2), rows[-1] + 3
+        x0, x1 = max(0, cols[0] - 2), cols[-1] + 3
+        word = _file_word(
+            f, np.where(mine, ink, 0.0)[y0:y1, x0:x1], [c - x0 for c in span], base - y0, size, tilt, pen / size,
+        )
+        if word is not None:
+            word.line = line
+            made.append((k, word))
+    for k, word in made:
+        if k + 1 < len(edges):
+            word.space = float(np.clip(edges[k + 1][0] - edges[k][1], 0.0, 3.0))
+    return [(matches[k].index, word) for k, word in made]
+
+
+def _file_word(f: Match, ink, cuts, base, size, tilt, pen) -> Optional[NewWord]:
+    likeness = float(np.exp(np.log(np.maximum(f.scores, 1e-3)).mean()))
+    if likeness < USABLE or len(f.text) > MAX_WORD_LETTERS:
+        return None
+    if size > _STORE_X:
+        k = _STORE_X / size
+        shape = (max(1, round(ink.shape[1] * k)), max(1, round(ink.shape[0] * k)))
+        kx, ky = shape[0] / ink.shape[1], shape[1] / ink.shape[0]
+        ink = np.asarray(Image.fromarray(ink.astype(np.float32)).resize(shape, Image.BOX))
+        cuts, base, size = [c * kx for c in cuts], base * ky, size * ky
+    owner = owners(ink, f.text, cuts, base, size, tilt)
+    joins = describe_joins(ink, owner, cuts, base, size, tilt)
+    empty = [f.text[i] for i in range(len(f.text)) if not (owner == i).any()]
+    sure = likeness >= SURE and float(f.scores.min()) > 0.03 and not empty
+    return NewWord(
+        text=f.text, ink=(np.clip(ink, 0, 1) * 255 + 0.5).astype(np.uint8), baseline=base, x_height=size,
+        slant=tilt, pen=pen, cuts=cuts, joins=joins, scores=[float(s) for s in f.scores], score=likeness,
+        status="ok" if sure else "review", reason="" if sure else "Check where the letters split.",
+    )
+
+
+def _usual_lean(hand: Hand) -> Optional[float]:
+    known = [w.slant for w in hand.words if w.status == "ok"]
+    return float(np.median(known)) if len(known) >= 6 else None
+
+
+def _settle_lean(measured: float, usual: Optional[float], letters: int) -> float:
+    """A few letters say little about lean, so lean on what's known of the hand."""
+    if usual is None:
+        return measured
+    trust = min(1.0, letters / 14.0)
+    return float(usual + np.clip(trust * (measured - usual), -0.18, 0.18))
+
+
+# -- strokes --------------------------------------------------------------------------
+
+
+def _draw_strokes(entry: Dict[str, Any]) -> Optional[Tuple[np.ndarray, float, float]]:
+    """Draw pen strokes as ink: ``(coverage, baseline, x_height)``."""
+    guide = float(entry["x_height"])
+    k = _DRAW_X / guide
+    strokes = [np.asarray(s, np.float64)[:, [0, 1, 3]] for s in entry["strokes"] if len(s)]
+    if not strokes:
+        return None
+    points = np.concatenate(strokes)
+    x0, y0 = points[:, 0].min(), points[:, 1].min()
+    extent = max(np.ptp(points[:, 0]), np.ptp(points[:, 1]))
+    if extent < 0.08 * guide:
+        return None
+    k = min(k, 3600.0 / (extent + guide))
+    pad, fine = 8, 3
+    w = int(np.ptp(points[:, 0]) * k) + 2 * pad + 1
+    h = int(np.ptp(points[:, 1]) * k) + 2 * pad + 1
+    im = Image.new("L", (w * fine, h * fine), 0)
+    draw = ImageDraw.Draw(im)
+    pen = float(np.clip(float(entry["pen"]) * k, 0.09 * _DRAW_X, 0.3 * _DRAW_X))
+    for s in strokes:
+        xy = (s[:, :2] - (x0, y0)) * k + pad
+        path, press = _smooth(xy, s[:, 2])
+        width = pen * (0.65 + 0.7 * np.clip(press, 0.0, 1.0)) * fine
+        path = path * fine
+        for (ax, ay), (bx, by), r in zip(path, path[1:], 0.5 * (width[:-1] + width[1:])):
+            draw.line([(ax, ay), (bx, by)], fill=255, width=max(1, round(r)))
+        for (px, py), r in zip(path, 0.5 * width):
+            draw.ellipse([px - r, py - r, px + r, py + r], fill=255)
+    ink = np.asarray(im.resize((w, h), Image.BOX), np.float32) / 255.0
+    return ink, (float(entry["baseline"]) - y0) * k + pad, guide * k
+
+
+def _smooth(xy: np.ndarray, press: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Curve through a stroke's midpoints, as the canvas draws it."""
+    if len(xy) < 3:
+        return xy, press
+    middle = 0.5 * (xy[:-1] + xy[1:])
+    t = np.linspace(0, 1, 5)[:-1, None]
+    out, force = [xy[:1]], [press[:1]]
+    for i in range(1, len(xy) - 1):
+        a, c, b = middle[i - 1], xy[i], middle[i]
+        out.append((1 - t) ** 2 * a + 2 * t * (1 - t) * c + t**2 * b)
+        force.append(np.full(len(t), press[i]))
+    out.append(xy[-1:])
+    force.append(press[-1:])
+    return np.concatenate(out), np.concatenate(force)
 
 
 def learn_sheet(hand: Hand, image: bytes) -> LearnReport:
-    return learn_photo(hand, image, "sheet")
+    from .sheet import read_sheet
+
+    return read_sheet(hand, image)
 
 
-def edit_word(hand: Hand, word_id: str, *, cuts: Optional[Sequence[float]] = None,
-              text: Optional[str] = None) -> Word:
-    word = hand.word(word_id)
-    if text is not None:
-        word.text = text.strip()
-        word.cuts = list(np.linspace(0, word.w, len(word.text) + 1))
-    if cuts is not None:
-        word.cuts = [float(c) for c in cuts]
-    word.joins, word.scores, word.status, word.reason = [], [], "ok", ""
-    return hand.replace_word(word)
+__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes"]
