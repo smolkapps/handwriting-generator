@@ -91,7 +91,7 @@ def test_a_badly_learned_word_can_be_deleted_from_the_result(open_page, studio_u
     expect(dialog.get_by_text("Type one word, without spaces.")).to_be_visible()
     says.fill("lettering")
     save.click()
-    expect(dialog.get_by_text("The lines have moved. Check them.")).to_be_visible()
+    expect(dialog.get_by_text("Saved. The lines have moved, so check them.")).to_be_visible()
     expect(dialog.locator(".split-letters span")).to_have_text(list("lettering"))
     save.click()  # they were right as they are
     expect(dialog).to_have_count(0)

@@ -15,6 +15,7 @@ export function whatIsKept() {
     accounts
       ? "What you type to make a page is kept in this browser, even after you sign out. It is sent to this site to draw the page, and is not saved there."
       : "What you type to make a page is kept in this browser.",
+    `What you typed for a photo is kept in this browser until its words are learned${accounts ? ", even after you sign out" : ""}.`,
     accounts && "Your name, your email address, and which devices are signed in.",
     accounts
       ? "Other people who sign in can\u2019t see any of this. The person who runs this site can open the files on the server, and may keep backup copies."

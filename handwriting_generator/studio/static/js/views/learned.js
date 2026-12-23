@@ -119,17 +119,22 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
             const saved = await api.saveWord(hand.id, word.id, changes);
             if (word.status === "review") toCheck -= 1;
             Object.assign(word, saved);
+            item.firstChild.setAttribute("aria-label", word.text);
             showActions();
             if (finished) {
               dialog.close();
               toast("Saved.");
             } else {
               moved = true;
-              note.textContent = "The lines have moved. Check them.";
+              note.textContent = "Saved. The lines have moved, so check them.";
               show();
             }
           } catch (error) {
-            said.showError(error.message);
+            if (error.code === "not_found") { // deleted somewhere else
+              dialog.close();
+              change(-1);
+              toast(error.message);
+            } else said.showError(error.message);
           }
         });
       },
