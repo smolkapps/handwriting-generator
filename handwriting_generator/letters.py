@@ -1,6 +1,6 @@
 """Recognise letters well enough to find where each one starts and ends.
 
-A small network (about 200 KB) looks at a line of writing once. After that,
+A small network (about 1 MB) looks at a line of writing once. After that,
 asking "how much does the ink between here and there look like a g?" costs
 almost nothing, so the aligner can try thousands of ways to split a line.
 

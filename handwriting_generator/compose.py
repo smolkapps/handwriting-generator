@@ -463,10 +463,27 @@ def _font_ink(ch: str, pen: float = 0.0) -> np.ndarray:
     ink = np.asarray(im, np.float32) / 255.0
     if not pen or not ink.any():
         return ink
-    # Thinning its edges would break the thin parts, so follow the middle of each stroke.
-    depth = ndi.distance_transform_edt(ink > 0.5)
-    middle = (depth > 0) & (depth > ndi.maximum_filter(depth, 3) - 0.4)
-    return np.clip(0.5 * pen + 0.5 - ndi.distance_transform_edt(~middle), 0.0, 1.0).astype(np.float32)
+    away = ndi.distance_transform_edt(~_middle_lines(ink > 0.5))
+    return np.clip(0.5 * pen + 0.5 - away, 0.0, 1.0).astype(np.float32)
+
+
+def _middle_lines(mask: np.ndarray) -> np.ndarray:
+    """Peel strokes down to one pixel wide without breaking them (Zhang and Suen, 1984)."""
+    img, peeling = np.pad(mask, 1).astype(np.uint8), True
+    while peeling:
+        peeling = False
+        for first in (True, False):
+            # The eight neighbours, clockwise from the one above.
+            ring = [np.roll(img, by, (0, 1)) for by in
+                    ((1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1))]
+            count = sum(ring)
+            turns = sum((a == 0) & (b == 1) for a, b in zip(ring, ring[1:] + ring[:1]))
+            up, right, down, left = ring[::2]
+            side = (up & right & down) | (right & down & left) if first else (up & right & left) | (up & down & left)
+            edge = (img == 1) & (count >= 2) & (count <= 6) & (turns == 1) & (side == 0)
+            if edge.any():
+                img[edge], peeling = 0, True
+    return img[1:-1, 1:-1] > 0
 
 
 @functools.lru_cache(maxsize=3)

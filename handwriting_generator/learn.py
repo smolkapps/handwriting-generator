@@ -24,6 +24,7 @@ _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
 
 SURE, USABLE = 0.17, 0.06  # typical letter likeness for "learned" and "check this one"
+_CHECK = "Check where the letters split."
 
 
 @dataclass
@@ -73,7 +74,7 @@ def learn_strokes(
     for entry in words:
         text = clean_text(str(entry["text"])).strip()
         drawn = _draw_strokes(entry)
-        if not text or " " in text or drawn is None:
+        if len(text.split()) != 1 or drawn is None:
             report.skipped.append({"text": text, "reason": "Nothing was written."})
             continue
         ink, base, x_height = drawn
@@ -98,21 +99,22 @@ def learn_strokes(
 def edit_word(
     hand: Hand, word_id: str, *, cuts: Optional[Sequence[float]] = None, text: Optional[str] = None,
 ) -> Word:
-    """Apply someone's correction. What a person confirms is always trusted."""
-    word = hand.word(word_id)
+    """Apply someone's correction. What a person confirms is always trusted.
+
+    New text alone gets splits from the letter model. If the ink doesn't look like
+    it, the splits are only a guess and the word waits for someone to check them.
+    """
+    word, guessed = hand.word(word_id), False
     ink = hand.ink(word).astype(np.float32) / 255.0
     if text is not None and clean_text(text).strip() != word.text:
         text = clean_text(text).strip()
-        if not text or " " in text or len(text) > MAX_WORD_LETTERS:
+        if len(text.split()) != 1 or len(text) > MAX_WORD_LETTERS:
             raise HandwritingError("Type the one word that is written here.")
-        _, found, _ = read_line(model(), ink, [text], word.slant, [(word.baseline, word.x_height)])
-        if found[0] is not None:
-            view = look(ink, word.baseline, word.x_height, word.slant)
-            again, _ = align(model().read(view.image), view.image, [text])
-            guess = view.to_source((again[0] or found[0]).cuts)
-        else:
-            guess = np.linspace(0.0, word.w, len(text) + 1)
-        word = replace(word, text=text, cuts=[float(c) for c in guess])
+        view = look(ink, word.baseline, word.x_height, word.slant)
+        (found,), _ = align(model().read(view.image), view.image, [text])
+        guessed = cuts is None and (found is None or _likeness(found.scores) < USABLE)
+        splits = np.linspace(0.0, word.w, len(text) + 1) if found is None else view.to_source(found.cuts)
+        word = replace(word, text=text, cuts=splits.tolist())
     if cuts is not None:
         cuts = [float(c) for c in cuts]
         if len(cuts) != len(word.text) + 1 or any(b <= a for a, b in zip(cuts, cuts[1:])):
@@ -125,7 +127,8 @@ def edit_word(
     shapes = [shape(np.where(owner == i, ink, 0.0), word.baseline, word.x_height, word.slant)
               for i in range(len(word.text))]
     return hand.replace_word(replace(
-        word, joins=joins, shapes=shapes, scores=[], score=1.0, status="ok", reason="",
+        word, joins=joins, shapes=shapes, scores=[], score=1.0, status="review" if guessed else "ok",
+        reason=_CHECK if guessed else "",
     ))
 
 
@@ -315,8 +318,13 @@ def _file_line(
     return [(matches[k].index, word) for k, word in made]
 
 
+def _likeness(scores: np.ndarray) -> float:
+    """How much a word's letters look like what they should be, one poor letter counting for a lot."""
+    return float(np.exp(np.log(np.maximum(scores, 1e-3)).mean()))
+
+
 def _file_word(f: Match, ink, cuts, base, size, tilt, pen) -> Optional[NewWord]:
-    likeness = float(np.exp(np.log(np.maximum(f.scores, 1e-3)).mean()))
+    likeness = _likeness(f.scores)
     if likeness < USABLE or len(f.text) > MAX_WORD_LETTERS:
         return None
     if size > _STORE_X:
@@ -336,7 +344,7 @@ def _file_word(f: Match, ink, cuts, base, size, tilt, pen) -> Optional[NewWord]:
         text=f.text, ink=(np.clip(ink, 0, 1) * 255 + 0.5).astype(np.uint8), baseline=base, x_height=size,
         slant=tilt, pen=pen, cuts=cuts, joins=joins, scores=[float(s) for s in f.scores], shapes=shapes,
         score=likeness,
-        status="ok" if sure else "review", reason="" if sure else "Check where the letters split.",
+        status="ok" if sure else "review", reason="" if sure else _CHECK,
     )
 
 

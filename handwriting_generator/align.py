@@ -71,8 +71,6 @@ class Match:
     index: int
     cuts: np.ndarray  # len(text) + 1 positions in view pixels
     scores: np.ndarray  # how much each piece looks like its letter, 0..1
-    joined: np.ndarray  # log-probability of each interior split
-    cost: float
 
 
 def align(reading: Reading, view: np.ndarray, words: Sequence[str]) -> Tuple[List[Optional[Match]], float]:
@@ -152,9 +150,7 @@ def align(reading: Reading, view: np.ndarray, words: Sequence[str]) -> Tuple[Lis
                     j = int(lift[j])
             begin, end = xs[begins[::-1]].astype(np.float64), xs[ends[::-1]].astype(np.float64)
             cuts = np.r_[begin[0], 0.5 * (end[:-1] + begin[1:]), end[-1]]
-            scores = model.likeness(reading.pieces(begin, end), word)
-            found[k] = Match(word, k, cuts, scores, reading.cuts(cuts[1:-1]) if len(word) > 1 else np.zeros(0),
-                             float(-np.log(np.maximum(scores, 1e-6)).mean()))
+            found[k] = Match(word, k, cuts, model.likeness(reading.pieces(begin, end), word))
             j = int(before[k][j])
         if k:
             j = int(spaced[k][j])

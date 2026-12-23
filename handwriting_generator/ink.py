@@ -242,8 +242,6 @@ class Line:
     alpha: np.ndarray
     baseline: float
     x_height: float
-    top: int = 0
-    left: int = 0
 
 
 def comfortable_size(gray: np.ndarray) -> np.ndarray:
@@ -279,7 +277,6 @@ def find_lines(alpha: np.ndarray) -> List[Line]:
         b = min(len(page), int(track.max() + 1.2 * pitch) + 1)
         line = _straighten(np.where(owner[a:b] == i, page[a:b], 0.0), track - a, pitch)
         if line is not None:
-            line.top += a
             lines.append(line)
     if not lines:
         return []
@@ -453,7 +450,7 @@ def _straighten(ink: np.ndarray, track: np.ndarray, pitch: float) -> Optional[Li
     base, x_height = body_guesses(flat)[0]
     inked = np.nonzero(flat.max(1) > 0.2)[0]
     top, bottom = max(0, inked[0] - 3), min(len(flat), inked[-1] + 4)
-    return Line(flat[top:bottom], base - top, x_height, top=int(level.mean() - up + top), left=x0)
+    return Line(flat[top:bottom], base - top, x_height)
 
 
 def body_guesses(alpha: np.ndarray) -> List[Tuple[float, float]]:

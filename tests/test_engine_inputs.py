@@ -6,8 +6,9 @@ import pytest
 
 from handwriting_generator import learn_photo, learn_strokes
 from handwriting_generator.compose import Scribe
+from handwriting_generator.errors import HandwritingError
 from handwriting_generator.hand import HandStore
-from handwriting_generator.learn import _draw_strokes, clean_text
+from handwriting_generator.learn import _draw_strokes, clean_text, edit_word
 from handwriting_generator.render import RenderOptions, _lay_out
 
 from . import pens
@@ -66,3 +67,11 @@ def test_an_endless_word_is_not_written_over_and_over(hand):
     assert drawn == "test" * 500
     assert all(len(line) == 1 for line in lines)
     assert sum(written) < 8 * len(drawn)
+
+
+def test_a_line_break_does_not_make_one_word_of_two(hand):
+    entry = pens.entry("brown")
+    assert learn_strokes(hand, [{**entry, "text": "br\nown"}]).skipped
+    word, = learn_strokes(hand, [entry]).added
+    with pytest.raises(HandwritingError):
+        edit_word(hand, word.id, text="br\u2028own")
