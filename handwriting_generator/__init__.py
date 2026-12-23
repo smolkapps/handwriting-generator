@@ -1,32 +1,13 @@
-"""handwriting_generator — personal handwriting capture & synthesis engine.
+"""Learn someone's handwriting, print or cursive, and write new text in it."""
 
-Renders text into natural-looking handwritten PNGs and print-ready 300-DPI PDFs
-using either a captured HandPack (from a 1-page natural word sheet, freeform
-photos of existing handwriting, or a character grid) or a bundled handwriting
-font — with biomechanical neighbor coarticulation, connected multi-letter
-ligatures, anti-repeat allograph selection, and autocorrelated wrist drift.
-"""
+from .errors import HandwritingError
+from .hand import Hand, HandStore
+from .learn import learn_photo, learn_sheet, learn_strokes
+from .render import RenderOptions, export_file, preview_png
 
-from .coarticulation import COMMON_LIGATURES, coarticulate
-from .fonts import default_font_path
-from .hand import HandPack, hands_dir, list_packs
-from .ingest import ingest
-from .photo_ingest import ingest_photos
-from .render import HandwritingRenderer, RenderConfig, render_text
+__version__ = "0.4.0.dev0"
 
 __all__ = [
-    "COMMON_LIGATURES",
-    "HandPack",
-    "HandwritingRenderer",
-    "RenderConfig",
-    "coarticulate",
-    "default_font_path",
-    "hands_dir",
-    "ingest",
-    "ingest_photos",
-    "list_packs",
-    "render_text",
-    "__version__",
+    "Hand", "HandStore", "HandwritingError", "RenderOptions", "export_file",
+    "learn_photo", "learn_sheet", "learn_strokes", "preview_png", "__version__",
 ]
-
-__version__ = "0.3.0"
