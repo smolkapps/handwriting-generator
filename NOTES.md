@@ -62,7 +62,7 @@ Nothing here was used to tune or train on, except that the prices in `compose.py
 | --- | --- |
 | 24 font families the network never saw, size and slant unknown | cursive 98.9% of letters placed right, print 100% |
 | 163 real people writing on a tablet (BRUSH) | cursive 89% (10 people), mixed 93% (19), print 97% (134) |
-| 14 real pages, 10 writers, 1865 to recent | 93% of 1,321 words found, 75% good enough to use without asking |
+| 14 real pages, 10 writers, 1865 to recent | 94% of 1,321 words found, 76% good enough to use without asking |
 | Apple's reader on those pages, and on new text in the same hands | 67% and 75% of words |
 
 The last row is the most useful one. It needs no opinion from this program, and it caught real faults: lines set too

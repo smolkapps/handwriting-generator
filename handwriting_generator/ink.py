@@ -396,6 +396,8 @@ def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.
         return out
     ys, xs = np.nonzero(labels)
     piece, ink = labels[ys, xs], page[ys, xs]
+    # Dots hang far above their own line, further than a comma drops below its line.
+    dot = np.array([False] + [max(b.stop - b.start for b in box) < 0.2 * pitch for box in ndi.find_objects(labels)])[piece]
     nearest = np.ones(len(ys), np.int16)
     near = np.zeros((count + 1, n + 1))
     for i in range(n):
@@ -406,7 +408,8 @@ def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.
         near[:, i + 1] = np.bincount(piece, weights=ink * body, minlength=count + 1)
         if i + 1 < n:
             # Loops hang further below a line than capitals rise above the next.
-            nearest += ys > middle + 0.45 * (centres[i + 1, xs] - middle) + 0.12 * pitch
+            gap = centres[i + 1, xs] - middle
+            nearest += ys > middle + np.where(dot, 0.4 * gap, 0.45 * gap + 0.12 * pitch)
     cells = piece.astype(np.int64) * (n + 1) + nearest
     weight = np.bincount(cells, weights=ink, minlength=(count + 1) * (n + 1)).reshape(count + 1, n + 1)
     score = near + 0.25 * weight

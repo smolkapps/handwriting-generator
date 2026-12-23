@@ -173,6 +173,15 @@ class NewWord:
     space: float = 0.0
 
 
+def trusted(scores: Sequence[float]) -> List[bool]:
+    """Which samples of one character can be used, from how recognisable each is.
+
+    One that looks nothing like its letter is probably the wrong stretch of ink. It
+    counts once there are three, because then it may be how this person writes it.
+    """
+    return [score >= 0.02 or len(scores) >= 3 for score in scores]
+
+
 def default_home() -> Path:
     """Where hands live unless told otherwise (``$HANDWRITING_HOME`` overrides)."""
     base = os.environ.get("HANDWRITING_HOME")
@@ -367,12 +376,12 @@ class Hand:
 
     def coverage(self) -> Dict[str, int]:
         """How many trusted samples there are of each character."""
-        counts = dict.fromkeys(CHARSET, 0)
+        scores: Dict[str, List[float]] = {ch: [] for ch in CHARSET}
         for w in self.words:
             if w.status == "ok":
-                for ch in w.text:
-                    counts[ch] = counts.get(ch, 0) + 1
-        return counts
+                for i, ch in enumerate(w.text):
+                    scores.setdefault(ch, []).append(w.scores[i] if w.scores else 1.0)
+        return {ch: sum(trusted(seen)) for ch, seen in scores.items()}
 
     def summary(self) -> Dict[str, Any]:
         """JSON-ready overview used by the studio's lists and the CLI."""

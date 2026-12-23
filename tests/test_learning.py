@@ -194,6 +194,47 @@ def test_a_comma_nobody_wrote_is_not_learned(hand):
     assert hand.coverage()[","] == 0
 
 
+def test_a_tall_pointed_j_keeps_its_stem_and_its_dot():
+    """One that rose to two x-heights was cut where the next line's ink might have started.
+    That split it in half, and only its first stroke was learned: "joining" became "oining"."""
+    from handwriting_generator.learn import _draw_strokes
+    from handwriting_generator.split import NOBODY, drop_crumbs, owners
+
+    def line(*points):
+        at = np.linspace(0, len(points) - 1, 24)
+        return [[float(np.interp(at_, range(len(points)), [p[k] for p in points])) for k in (0, 1)] + [0, 0.5] for at_ in at]
+
+    x, base = 40.0, 200.0
+    lead_in, stem = line((40, base), (90, base - 1.9 * x)), line((90, base - 1.9 * x), (62, base), (30, base + 2.2 * x))
+    out = line((30, base + 2.2 * x), (62, base + 4), (100, base - 0.5 * x))
+    dot = line((104, base - 2.9 * x), (108, base - 3.0 * x))
+    ink, line_at, size = _draw_strokes({"strokes": [lead_in, stem, out, dot], "x_height": x, "baseline": base, "pen": 5})
+    owner = owners(ink, "jo", [0.0, ink.shape[1] - 6.0, ink.shape[1] + 40.0], line_at, size, 0.3)
+    drop_crumbs(owner, "jo", [0.0, ink.shape[1] - 6.0, ink.shape[1] + 40.0], line_at, size, 0.3, 0.12 * size)
+    assert float(ink[owner == 0].sum()) > 0.97 * float(ink.sum())
+    assert (owner != NOBODY)[: int(line_at - 2.6 * size)].any(), "its dot"
+
+
+def test_a_high_dot_belongs_to_the_line_below_it(hand):
+    """Dots made in a hurry fly high, nearer the line above, which used to get them."""
+    from handwriting_generator.split import owners
+
+    lines, x, strokes = ["minus in winter", "rain is a cousin", "I win nine mice"], 34.0, []
+    for i, line in enumerate(lines):
+        base = 3.6 * x * (i + 1)
+        for stroke in pens.write(line, x_height=x, baseline=base, left=2 * x, seed=i):
+            xs, ys = [p[0] for p in stroke], [p[1] for p in stroke]
+            is_dot = max(np.ptp(xs), np.ptp(ys)) < 0.3 * x and max(ys) < base - 1.2 * x
+            strokes.append([[px, y - (1.1 * x if is_dot else 0), *rest] for px, y, *rest in stroke])
+    report = learn_photo(hand, pens.saved(pens.scan(strokes, x)), " ".join(lines))
+    dots = [(w, i) for w in report.added for i, ch in enumerate(w.text) if ch == "i"]
+    assert len(dots) == 9
+    for w, i in dots:
+        owner = owners(hand.ink(w) / 255.0, w.text, w.cuts, w.baseline, w.x_height, w.slant)
+        above = owner[: max(0, int(w.baseline - 1.35 * w.x_height))]
+        assert (above == i).any(), f"letter {i + 1} of {w.text} lost its dot"
+
+
 def test_writing_from_the_next_line_is_not_part_of_a_letter():
     """On a page with tall loops and close lines, an "on" from the line below was
     kept as the "u" of "surprised" because it was bigger, and the real "u" thrown away."""

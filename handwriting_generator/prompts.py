@@ -141,13 +141,11 @@ def passage(hand: Hand) -> List[str]:
 
 
 def _seen(hand: Hand) -> Tuple[Counter, Counter]:
-    letters: Counter = Counter()
     pairs: Counter = Counter()
     for w in hand.words:
         if w.status == "ok":
-            letters.update(w.text)
             pairs.update(a + b for a, b in zip(w.text, w.text[1:]))
-    return letters, pairs
+    return Counter(hand.coverage()), pairs
 
 
 def _worth(word: str, letters: Counter, pairs: Counter, joins: float) -> float:

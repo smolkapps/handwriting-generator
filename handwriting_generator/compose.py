@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as ndi
 
 from .fonts import default_font_path
-from .hand import Hand, Word
+from .hand import Hand, Word, trusted
 from .split import BODY, NOBODY, PROFILE_ROWS, PROFILE_TOP, body, clearance, owners, profile
 
 HOP = 0.7  # price of leaving a written word mid-way
@@ -118,7 +118,8 @@ class Scribe:
                 if len(join) == 1:
                     self._gaps[pair].append(join[0])
                     self._gaps[""].append(join[0])
-        self._by_char = {c: np.array(v) for c, v in by_char.items()}
+        kept = {c: [s for s, ok in zip(ids, trusted(self._score[ids])) if ok] for c, ids in by_char.items()}
+        self._by_char = {c: np.array(ids) for c, ids in kept.items() if ids}
         self._before_kind = np.array([_kind(c, True) for c in self._before.tolist()], "<U7")
         self._after_kind = np.array([_kind(c, False) for c in self._after.tolist()], "<U7")
         # How far this person reaches above and below the line, which decides how much

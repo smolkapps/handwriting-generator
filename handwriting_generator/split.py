@@ -187,7 +187,7 @@ def _claim(out, mask, start, stop, edge, text, centres, baseline, x_height, lean
                 # None of them reaches this far. A little over is still theirs, each
                 # their own part; more is a loop from the next line touching this one.
                 tip = box[0].start + start if above else box[0].stop + start
-                if abs(baseline - tip) > (1.75 if above else 0.6) * x_height:
+                if abs(baseline - tip) > (2.4 if above else 0.6) * x_height:
                     here[piece] = NOBODY
                 continue
             if len(allowed) == 1:
@@ -248,7 +248,7 @@ def drop_crumbs(
             rows, cols = np.nonzero(piece.any(1))[0], np.nonzero(piece.any(0))[0]
             up = (baseline - (rows.mean() + box[0].start)) / x_height
             if text[i] in _PARTS:
-                if -0.6 < up < 2.6:
+                if (-2.6 if text[i] in _TAILED else -0.6) < up < 3.3:
                     continue
             elif (piece & close).any():
                 speck = sizes[k] < 0.5 * pen * pen

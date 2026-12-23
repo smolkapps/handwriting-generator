@@ -50,7 +50,7 @@ letter and more real joins to reuse, so the writing gets better as you add them.
 | --- | --- |
 | 134 people who print, writing on a tablet | 97% of letters matched to the right ink |
 | 10 people who join their letters, writing on a tablet | 89% |
-| 14 real pages by 10 people, from 1865 to a few years ago | 93% of words found and learned |
+| 14 real pages by 10 people, from 1865 to a few years ago | 94% of words found and learned |
 | Apple's text reader looking at those pages | reads 67% of the words |
 | Apple's text reader looking at new, everyday text in the same handwritings | reads 75% of the words |
 
