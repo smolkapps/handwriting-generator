@@ -230,6 +230,21 @@ def test_letters_that_may_be_split_wrongly_are_a_last_resort(tmp_path):
     assert Scribe(hand).write("cot", np.random.default_rng(1)).pieces[0].word.id == bad.id
 
 
+def test_a_letter_with_a_piece_of_the_next_line_stuck_to_it_is_avoided(tmp_path):
+    """An "h" with half a "y" from the line above on top of it stood out in every "which"."""
+    from dataclasses import replace
+
+    hand = HandStore(tmp_path).create("Stuck")
+    learn_photo(hand, pens.photo(pens.PANGRAMS), " ".join(pens.PANGRAMS))
+    for w in hand.words:
+        if w.text == "the":
+            wide, _, *rest = w.shapes[1]
+            hand.replace_word(replace(w, shapes=[w.shapes[0], [wide, 4.0, *rest], w.shapes[2]]))
+    used = [p.word.text for seed in range(20) for p in Scribe(hand).write("hat", np.random.default_rng(seed)).pieces
+            if p.word.text[p.start] == "h"]
+    assert used and set(used) == {"while"}, "the only other h"
+
+
 def test_tall_loops_get_smaller_letters_instead_of_running_into_the_next_line(tmp_path):
     from handwriting_generator import render
 

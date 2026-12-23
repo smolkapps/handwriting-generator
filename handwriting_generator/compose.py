@@ -127,6 +127,9 @@ class Scribe:
         self.tall = self._reach("bdhkl" + _CAPITALS, 1, 1.75)
         self.deep = -self._reach("gjpqy", 2, -1.0)
         self.room = 0.95 * (self.tall + self.deep)
+        # Anything far beyond that reach has a stroke of the next line's stuck to it.
+        span = np.array([(self._shape(s) or [0.0] * 3)[1:3] for s in range(n)]).reshape(n, 2)
+        self._odd += 3.0 * ((span[:, 0] > 1.4 * self.tall) | (-span[:, 1] > 2.3 * self.deep))
         self._met = dict(met)
         self._tired = np.zeros(n)
         self.pen = float(np.median([w.pen for w in self.words])) if self.words else 0.13

@@ -62,8 +62,8 @@ Nothing here was used to tune or train on, except that the prices in `compose.py
 | --- | --- |
 | 24 font families the network never saw, size and slant unknown | cursive 98.9% of letters placed right, print 100% |
 | 163 real people writing on a tablet (BRUSH) | cursive 89% (10 people), mixed 93% (19), print 97% (134) |
-| 14 real pages, 10 writers, 1865 to recent | 91% of 1,321 words found, 73% of them without asking for a check |
-| Apple's reader on those pages, and on new text in the same hands | 67% and 72% of words |
+| 14 real pages, 10 writers, 1865 to recent | 92% of 1,321 words found, 74% good enough to use without asking |
+| Apple's reader on those pages, and on new text in the same hands | 68% and 74% of words |
 
 The last row is the most useful one. It needs no opinion from this program, and it caught real faults: lines set too
 close for people with tall loops, and commas filed as the end of the letter before.
@@ -111,6 +111,6 @@ chosen because it scored better there.
 1. More kinds of writing for the network to learn from. It has seen 60 cursive fonts and no real cursive, which is why
    the gap between fonts (99%) and people (89%) is where it is. Pages that users agree to share, once corrected, would be
    the best source there is.
-2. Loops cut off where two lines cross. They're marked and avoided, but a page with tight lines has few whole ones.
+2. Loops where two lines cross. Each goes back to its own line now, but a crossing still costs one of them a piece.
 3. Accented letters. The storage and the search don't mind them; the network and the prompts only know English.
 4. Suggesting the text of a photo on Linux and Windows. A bigger recogniser would do, at a few hundred megabytes.
