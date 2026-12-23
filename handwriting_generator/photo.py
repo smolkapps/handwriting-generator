@@ -72,7 +72,10 @@ def read_text(data: bytes, *, crop: Crop = None, turn: int = 0) -> str:
     """
     if not can_read_text():
         return ""
+    from .learn import turns_needed
+
     page = open_photo(data, crop=crop, turn=turn)
+    page = page.rotate(90 * turns_needed(np.asarray(page)), expand=True)
     plain = _recognise(page)
     try:
         tidy = _recognise(_tidied(page))

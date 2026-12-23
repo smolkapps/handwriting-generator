@@ -165,6 +165,15 @@ class _Page:
     fits: Dict[int, Tuple[View, Reading, float]]  # the fullest lines, already looked at
     x_height: float
     doubt: float  # how unlike letters those lines are: 0.5 to 1.4 for real writing
+    turns: int = 0  # quarter turns that put it the right way up
+
+
+def turns_needed(gray: np.ndarray) -> int:
+    """Quarter turns, anticlockwise, that put a page of writing the right way up."""
+    try:
+        return _right_way_up(gray, None, 60).turns  # it hardly matters how many letters
+    except HandwritingError:
+        return 0
 
 
 def _right_way_up(gray: np.ndarray, usual: Optional[float], letters: int) -> _Page:
@@ -186,8 +195,9 @@ def _right_way_up(gray: np.ndarray, usual: Optional[float], letters: int) -> _Pa
             continue
         page = _size_up(model(), lines, usual)
         if letters >= 15 and _reads_better_flipped(page):
-            ink = ink_from_photo(comfortable_size(np.rot90(gray, turns + 2)))
-            page = _size_up(model(), find_lines(ink), usual)
+            turns += 2
+            page = _size_up(model(), find_lines(ink_from_photo(comfortable_size(np.rot90(gray, turns)))), usual)
+        page.turns = turns
         if sum(ln.alpha.shape[1] for ln in page.lines) > 0.4 * letters * page.x_height:
             return page
         spare = spare or page
@@ -462,4 +472,4 @@ def learn_sheet(hand: Hand, image: bytes) -> LearnReport:
     return read_sheet(hand, image)
 
 
-__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes", "plain_text"]
+__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes", "plain_text", "turns_needed"]
