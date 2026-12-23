@@ -1,11 +1,17 @@
 """Train the letter model in ``handwriting_generator/model/letters.npz``.
 
-    python tools/train_letters.py --fonts FONTS_DIR --catalog fonts.json --nist EMNIST_DIR
+    pip install torch uharfbuzz freetype-py scikit-image
+    python tools/font_catalog.py FONTS_DIR --fetch
+    python tools/train_letters.py --fonts FONTS_DIR --nist EMNIST_DIR
 
-Needs torch, uharfbuzz, freetype-py and scikit-image, none of which the app
-itself uses. Trains only on data that leaves the weights unrestricted: rendered
-OFL/Apache fonts and NIST public-domain letters. Never add BRUSH, IAM or other
-non-commercial sets here; the weights ship under this project's MIT license.
+EMNIST_DIR holds the two "byclass-test" files of EMNIST, still gzipped. The app
+needs none of these packages or files. The shipped model took about ten minutes
+on an M5 Max.
+
+Train only on data that leaves the weights unrestricted: rendered OFL/Apache
+fonts and NIST public-domain letters. Never add BRUSH, IAM or other
+non-commercial sets here, because the weights ship under this project's MIT
+license. Use those to measure, if at all.
 """
 
 from __future__ import annotations
@@ -195,10 +201,10 @@ def main():
 
     p = argparse.ArgumentParser()
     p.add_argument("--fonts", required=True)
-    p.add_argument("--catalog", required=True)
+    p.add_argument("--catalog", default=Path(__file__).with_name("fonts.json"))
     p.add_argument("--nist")
-    p.add_argument("--words", type=int, default=120_000)
-    p.add_argument("--epochs", type=int, default=14)
+    p.add_argument("--words", type=int, default=160_000)
+    p.add_argument("--epochs", type=int, default=12)
     p.add_argument("--all-fonts", action="store_true", help="final fit: train on held-out fonts too")
     p.add_argument("--out", type=Path, default=L._MODEL)
     a = p.parse_args()

@@ -59,10 +59,6 @@ def _shape(path: str, text: str, px: float):
     return out, x
 
 
-def _affine(img, matrix, offset, shape):
-    return ndi.affine_transform(img, matrix, offset, shape, order=1, mode="constant")
-
-
 def finish(stack, cuts, baseline, xh, slant, rng: random.Random, nrng: np.random.Generator, hard=1.0):
     """Bend, thin, smudge and shrink a word; carry its split positions along.
 
