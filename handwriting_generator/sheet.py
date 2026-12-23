@@ -41,8 +41,8 @@ def sheet_pdf(style: str = "print") -> bytes:
         ops.append(f"{(x - half) * k:.2f} {(_H - y - half) * k:.2f} {_MARK * k:.2f} {_MARK * k:.2f} re f")
     x, y = _UP_MARK
     ops.append(f"{(x - 11) * k:.2f} {(_H - y - 11) * k:.2f} {22 * k:.2f} {22 * k:.2f} re f")
-    how = "Join your letters, the way you normally do." if style == "cursive" else "Write the way you normally do."
-    ops.append(_text(_LEFT, 168, 11, f"Copy each line underneath in a dark pen. {how} Then photograph the whole page.", k))
+    how = "joining your letters" if style == "cursive" else "printing"
+    ops.append(_text(_LEFT, 168, 11, f"Copy each line in dark pen, {how} as you normally do. Then photograph the page.", k))
     for i, line in enumerate(LINES):
         y = _TOP + i * _ROW
         ops.append(_text(_LEFT, y + 26, 11, line, k))

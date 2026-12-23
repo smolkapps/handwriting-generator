@@ -39,6 +39,7 @@ BLEND = 0.55  # how far from a join its height may be eased into its neighbour
 _END, _GAP, _JOIN = 0, 1, 2
 _CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _ROUND, _TALL, _TAIL, _HIGH = set("acdegoqs"), set("bdfhklt"), set("gjpqyzf"), set("orvwb")
+_POINTS = set(".,:;-")
 
 
 @dataclass
@@ -173,7 +174,8 @@ class Scribe:
             if not self.knows(text[i]):
                 if text[i] not in missing:
                     missing.append(text[i])
-                pieces.append(Piece(font_letter(text[i], round(self.tall, 1), round(self.pen, 2)), 0, 1))
+                if _font_ink(text[i]).any():  # it has no emoji, for one
+                    pieces.append(Piece(font_letter(text[i], round(self.tall, 1), round(self.pen, 2)), 0, 1))
                 i += 1
                 continue
             j = i
@@ -250,37 +252,43 @@ class Scribe:
     # -- placing ----------------------------------------------------------------
 
     def _place(self, pieces: List[Piece], missing: List[str], rng, variation: float) -> Written:
-        x = 0.0
+        nothing = np.full(PROFILE_ROWS, np.inf)
+        left_edge, right_edge = nothing, -nothing
         for prev, piece in zip([None, *pieces], pieces):
-            if prev is None:
-                continue
-            a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
-            right, left = self.outline(prev)[1], self.outline(piece)[0]
-            out = prev.word.joins[prev.stop - 1] if prev.stop < len(prev.word.text) and prev.word.joins else []
-            into = piece.word.joins[piece.start - 1] if piece.start > 0 and piece.word.joins else []
-            borrowed = _FONT in (prev.word.source, piece.word.source)
-            if (len(out) == len(into) == 3) or (not borrowed and self.join_chance(a, b) > 0.5):
-                # Strokes that ended in the air are joined at their tips.
-                leave = (prev.width, *out) if len(out) == 3 else (*_tip(right, 1), self.pen)
-                enter = (0.0, *into) if len(into) == 3 else (*_tip(left, -1), self.pen)
-                slide, rest = _slide(*(np.array(v) for v in (*leave[1:3], *enter[1:3])))
-                prev.ease_right, piece.ease_left = 0.5 * float(rest), -0.5 * float(rest)
-                meet = prev.x + leave[0]
-                piece.x = meet + float(slide) - enter[0]
-                piece.bridge = (
-                    meet, leave[1] + prev.ease_right, leave[2],
-                    piece.x + enter[0], enter[1] + piece.ease_left, enter[2],
-                    0.5 * (min(leave[3], 1.6 * self.pen) + min(enter[3], 1.6 * self.pen)),
-                )
-                continue
-            # With no joining stroke to run into, a borrowed letter in joined writing just touches.
-            gap = 0.0 if borrowed and self.join_chance(a, b) > 0.5 else self._gap(a, b)
-            piece.x = prev.x + gap + 0.05 * variation * float(rng.normal()) - clearance(right, left)
-        sides = [(left + p.x, right + p.x) for p in pieces for left, right in [self.outline(p)]]
-        if not sides:
-            nothing = np.full(PROFILE_ROWS, np.inf)
-            return Written([], (nothing, -nothing), missing)
-        return Written(pieces, (np.min([a for a, _ in sides], 0), np.max([b for _, b in sides], 0)), missing)
+            if prev is not None:
+                self._follow(prev, piece, right_edge, rng, variation)
+            left, right = self.outline(piece)
+            left_edge, right_edge = np.minimum(left_edge, left + piece.x), np.maximum(right_edge, right + piece.x)
+        return Written(pieces, (left_edge, right_edge), missing)
+
+    def _follow(self, prev: Piece, piece: Piece, right_edge: np.ndarray, rng, variation: float) -> None:
+        """Put ``piece`` after ``prev``, joined or not. ``right_edge`` outlines all that came before."""
+        a, b = prev.word.text[prev.stop - 1], piece.word.text[piece.start]
+        right, left = self.outline(prev)[1], self.outline(piece)[0]
+        out = prev.word.joins[prev.stop - 1] if prev.stop < len(prev.word.text) and prev.word.joins else []
+        into = piece.word.joins[piece.start - 1] if piece.start > 0 and piece.word.joins else []
+        borrowed = _FONT in (prev.word.source, piece.word.source)
+        if (len(out) == len(into) == 3) or (not borrowed and self.join_chance(a, b) > 0.5):
+            # Strokes that ended in the air are joined at their tips.
+            leave = (prev.width, *out) if len(out) == 3 else (*_tip(right, 1), self.pen)
+            enter = (0.0, *into) if len(into) == 3 else (*_tip(left, -1), self.pen)
+            slide, rest = _slide(*(np.array(v) for v in (*leave[1:3], *enter[1:3])))
+            prev.ease_right, piece.ease_left = 0.5 * float(rest), -0.5 * float(rest)
+            meet = prev.x + leave[0]
+            piece.x = meet + float(slide) - enter[0]
+            piece.bridge = (
+                meet, leave[1] + prev.ease_right, leave[2],
+                piece.x + enter[0], enter[1] + piece.ease_left, enter[2],
+                0.5 * (min(leave[3], 1.6 * self.pen) + min(enter[3], 1.6 * self.pen)),
+            )
+            return
+        # With no joining stroke to run into, a borrowed letter in joined writing just touches.
+        gap = 0.0 if borrowed and self.join_chance(a, b) > 0.5 else self._gap(a, b)
+        gap += 0.05 * variation * float(rng.normal())
+        if a in _POINTS or b in _POINTS:  # it would get lost tucked under a leaning digit
+            piece.x = max(0.08, gap) + body(-right_edge, right_edge)[1] - body(left, -left)[0]
+        else:
+            piece.x = gap - clearance(right_edge, left)
 
     def _gap(self, a: str, b: str) -> float:
         everyone = self._gaps.get("") or [0.16]
@@ -483,7 +491,13 @@ def _middle_lines(mask: np.ndarray) -> np.ndarray:
             edge = (img == 1) & (count >= 2) & (count <= 6) & (turns == 1) & (side == 0)
             if edge.any():
                 img[edge], peeling = 0, True
-    return img[1:-1, 1:-1] > 0
+    lines = img[1:-1, 1:-1] > 0
+    # A dot can be peeled away to nothing.
+    parts, count = ndi.label(mask, np.ones((3, 3)))
+    for k in set(range(1, count + 1)) - set(np.unique(parts[lines]).tolist()):
+        y, x = ndi.center_of_mass(parts == k)
+        lines[int(round(y)), int(round(x))] = True
+    return lines
 
 
 @functools.lru_cache(maxsize=3)

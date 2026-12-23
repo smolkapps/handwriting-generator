@@ -75,3 +75,15 @@ def test_a_line_break_does_not_make_one_word_of_two(hand):
     word, = learn_strokes(hand, [entry]).added
     with pytest.raises(HandwritingError):
         edit_word(hand, word.id, text="br\u2028own")
+
+
+def test_each_page_to_copy_has_every_letter_capital_and_figure():
+    """The first one left out fifteen capitals, so a finished page still couldn't write "Hi Mum"."""
+    import string
+
+    from handwriting_generator.prompts import PASSAGES
+
+    for lines in PASSAGES:
+        assert not set(string.ascii_letters + string.digits) - set("".join(lines))
+        assert max(map(len, lines)) <= 58, "longer lines don't fit across a page"
+    assert set(".,!?'\"-:;()&$%#@/") <= set("".join("".join(lines) for lines in PASSAGES))

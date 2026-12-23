@@ -49,48 +49,49 @@ well. yes, thanks! really? don't it's "hello" (maybe) half-way and/or 10:45 $6.8
 Sam, soon. why? wow! I'll "yes" (or) e-mail
 """.split()
 
-# A pleasant thing to copy, rather than "the quick brown fox" ten times over. Each
-# has every letter of the alphabet; together they have every capital, figure and mark.
+# A pleasant thing to copy, rather than "the quick brown fox" ten times over. Each has
+# every letter, capital and figure, so one page is enough to write anything.
 PASSAGES: Tuple[Tuple[str, ...], ...] = (
     (
-        "Dear Sam, thank you for the quick visit on Friday.",
-        "We walked by the frozen lake and kept warm with",
-        "coffee, jam and extra waffles. Zoe said the view",
-        "was amazing, but her gloves were soaking wet!",
-        "Could you bring back my blue jacket next week?",
-        "The bus leaves Queen Street at 10:45, stop 37,",
-        "and it's only $6.80. Hope to see you very soon.",
-        "Kind regards, Alex",
+        "Dear Quinn, thank you for the quiet, lazy week.",
+        "Kate and Oscar came by at 10:45 with six jars of",
+        "plum jam, so we all drove to Lake View again and",
+        "had a picnic near Grey House. It rained, of course!",
+        "Could you visit in July or August? Emma, Ruby and",
+        "Xavier get here on the 27th; they'd love to see",
+        "Fort William, Bath & New York. It's only $38.69.",
+        "My best to Uncle Pete, Tess and Sam. Zoe",
     ),
     (
         "On Monday 29 July, Grace and Henry moved into an",
-        "old brick house beside the river. They fixed the",
-        "kitchen first, then painted every bedroom a quiet",
-        "yellow. \"Just one more box,\" she kept saying, but",
-        "the van was still half full at midnight!",
-        "By August they had jam jars, two lazy cats and",
-        "enough basil for all of us. Visit them if you can;",
-        "Uncle Bob (he's 65) goes nearly every weekend.",
+        "old brick house on Quebec Drive. Tom fixed the roof,",
+        "then Frank painted every bedroom a quiet yellow.",
+        "\"Just one more box,\" said Xena, but Victor's van was",
+        "still half full at 10:35! By August they had 48 jars",
+        "of jam, two lazy cats and some basil. Kim, Paula and",
+        "Zack go most weeks; Uncle Ed (he's 67) and Rose too.",
+        "Call or write. With love, Nina, Iris, Sam, Lucy, Yusuf",
     ),
     (
         "Pack your bag tonight: tickets, passport, warm",
-        "gloves and that funny orange hat. We'll meet Kate",
-        "outside Liverpool Station at 8:20, by the exit.",
-        "Remember what Quinn told us: always judge a journey",
-        "by its lunch! I've baked some quite crazy pies, and",
-        "Will is bringing fizzy water & cheese.",
-        "If it rains, so what? We walk anyway - it's only",
-        "14 miles. Text me on 555-0137 when you're up.",
+        "gloves and that funny orange hat. We'll meet Kate,",
+        "Ben & Dora outside Liverpool Station at 8:20, by",
+        "Exit 9. Remember what Quinn told us: always judge",
+        "a journey by its lunch! Mia, Jo and Victor made some",
+        "quite crazy pies. If it rains, so what? Call Amy or",
+        "Yusuf on 555-0137, or text Xavier, Uma or Hal.",
+        "Zoe's room is 46. Oh, and Fred says: Trust Grandpa. Nan",
     ),
     (
-        "Notes from yesterday: Nina and Victor agree that",
+        "Notes from Tuesday: Omar, Isla, Sam and Anna agree",
         "the bridge project needs six extra weeks, maybe 7.",
         "The new budget is $43,900, about 12% above plan.",
         "Everyone liked the quieter engine; nobody missed",
         "the buzzing. Yusuf asked: \"Which colour, Xavier?\"",
-        "We chose deep blue/grey, like Hugo's old jacket.",
-        "Email results to me@home or call Rosa (room #8).",
-        "Thanks for coming, and enjoy Zurich in June!",
+        "We chose deep blue/grey, like Uncle Vic's old jacket.",
+        "Email Bea, Fay & Kim at me@home. Call Dr. Max (#586).",
+        "Good luck in Quito, Paris, Rome, Lima, Haifa and Zurich.",
+        "See you in June - bring biscuits!",
     ),
 )
 

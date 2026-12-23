@@ -94,6 +94,16 @@ def test_line_breaks_in_the_text_do_not_matter(hand):
     assert [w.text for w in report.added] == words
 
 
+def test_words_above_the_end_of_a_short_line_keep_their_feet(hand):
+    """Past the end of a short last line, its track climbed into the line above and took the
+    bottom of whatever was written there."""
+    from handwriting_generator.prompts import PASSAGES
+
+    lines = [*PASSAGES[2][:-1], "Bye, Nan"]
+    for w in learn_photo(hand, pens.photo(lines), " ".join(lines)).added:
+        assert w.h - w.baseline > -0.07 * w.x_height, f"{w.text} lost its feet"
+
+
 def test_words_that_are_not_on_the_page_are_reported_not_invented(hand):
     text = ALL.replace("lazy dogs", "lazy PURPLE HIPPOPOTAMUS dogs")
     report = learn_photo(hand, pens.photo(pens.PANGRAMS), text)
@@ -275,6 +285,16 @@ def _filled_sheet():
         ink, y = np.asarray(small), int(215 + 232 * i + 158 - base / 2)
         page[y: y + ink.shape[0], 120: 120 + ink.shape[1]] *= 1 - 0.85 * ink[:, : page.shape[1] - 120]
     return Image.fromarray(page.astype(np.uint8))
+
+
+@pytest.mark.parametrize("style", ["print", "cursive"])
+def test_the_sheet_fits_on_the_paper(style):
+    """Its instructions ran off the right edge."""
+    pdfium = pytest.importorskip("pypdfium2")
+    page = np.asarray(pdfium.PdfDocument(sheet_pdf(style))[0].render(scale=200 / 72).to_pil().convert("L"))
+    between_marks = page[100:2100]
+    columns = np.nonzero((between_marks < 160).any(0))[0]
+    assert 105 <= columns[0] and columns[-1] <= 1700 - 105
 
 
 @pytest.mark.parametrize("turn", [0, 90, 180])

@@ -201,6 +201,8 @@ def _break_lines(scribe: Scribe, text: str, column: float, variation: float, rng
             text_word = todo.pop(0)
             text_word, rest = text_word[:most], text_word[most:]
             written = scribe.write(text_word, rng, variation)
+            if not written.pieces and not rest:
+                continue  # nothing in it can be drawn
             space = scribe.space * (1.0 + 0.12 * variation * float(np.clip(rng.normal(), -1.3, 1.8)))
             x = line[-1].x + written.follow(line[-1].word, space) if line else indent - written.left
             if (rest or x + written.right > column) and line:

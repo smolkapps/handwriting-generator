@@ -370,7 +370,8 @@ def _track_lines(page: np.ndarray, pitch: float) -> List[np.ndarray]:
                 lo, hi = int(max(0, y - 0.22 * p)), int(min(sh, y + 0.22 * p + 1))
                 window = density[lo:hi, x]
                 mass = float(window.sum())
-                if mass > 1e-3:
+                # Past the end of a short line there is only the slope of its neighbour.
+                if mass > 1e-3 and 0 < int(window.argmax()) < len(window) - 1:
                     target = float((window * np.arange(lo, hi)).sum() / mass)
                     y += 0.25 * (target - y)
                 path[x] = y
