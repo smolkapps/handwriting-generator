@@ -1,0 +1,48 @@
+# Runs `handwrite serve` for the studio. See docs/deploy.md.
+[Unit]
+Description=Handwriting studio
+After=network.target
+
+[Service]
+User=handwriting
+Group=handwriting
+# Creates /var/lib/handwriting, owned by the user above.
+StateDirectory=handwriting
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/handwriting/bin/handwrite serve --data /var/lib/handwriting \
+    --public-url https://hand.example.com --proxy 127.0.0.1 --signup invite
+Restart=on-failure
+RestartSec=2
+
+# Let running requests finish: only the server is asked to stop, then whatever is left is killed.
+KillMode=mixed
+TimeoutStopSec=20
+
+# A ceiling for the server and all its workers together. Set it to suit the machine.
+MemoryMax=4G
+TasksMax=256
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# AF_UNIX is for the pipes between the server and its workers.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
