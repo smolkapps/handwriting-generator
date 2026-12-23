@@ -196,3 +196,18 @@ def test_specimens_and_single_letters(hands):
 
 def test_preview_and_export_resolutions():
     assert PREVIEW_DPI < EXPORT_DPI == 300
+
+
+def test_a_page_long_word_is_not_written_over_and_over(monkeypatch):
+    """Twenty thousand letters without a space once took minutes: every line rewrote all that were left."""
+    from handwriting_generator import render
+    from handwriting_generator.compose import Scribe
+
+    letters = []
+    real = Scribe.write
+    monkeypatch.setattr(Scribe, "write", lambda self, text, *a: letters.append(len(text)) or real(self, text, *a))
+    sheets = render._lay_out(Scribe(None), "word " + "abcdefghij" * 300, RenderOptions(seed=1))
+    drawn = [sum(p.stop - p.start for p in spot.word.pieces) for sh in sheets for line in sh.lines for spot in line]
+    assert sum(drawn) == 3004, "every letter is still there"
+    assert drawn[0] == 4 and min(drawn[1:-1]) > 0.8 * max(drawn), "and every line is full"
+    assert sum(letters) < 4 * 3004

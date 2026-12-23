@@ -53,14 +53,14 @@ FOREVER = "private, max-age=31536000, immutable"
 # -- who am I ------------------------------------------------------------------
 
 
-def me(call: Call) -> Response:
-    response = JSONResponse(_me(call, call.account if call.signed_in else None))
+async def me(call: Call) -> Response:
+    response = JSONResponse(await _me(call, call.account if call.signed_in else None))
     if call.session and call.token:
         call.sign_in(response, call.token)  # the cookie lasts as long as the session it names
     return response
 
 
-def _me(call: Call, account: Optional[Account]) -> Dict[str, Any]:
+async def _me(call: Call, account: Optional[Account]) -> Dict[str, Any]:
     config = call.studio.config
     return {
         "mode": config.mode,
@@ -71,7 +71,7 @@ def _me(call: Call, account: Optional[Account]) -> Dict[str, Any]:
             "image_bytes": 30 << 20,
             "text_chars": TEXT_CHARS,
             "storage_bytes": config.limits.total_bytes,
-            "storage_used": call.studio.store(account).usage_bytes() if account else 0,
+            "storage_used": await call.studio.storage_used(account) if account else 0,
         },
     }
 
@@ -135,7 +135,7 @@ async def update_account(call: Call) -> Response:
     changed = await _checking_password(call, accounts.update, account.id, name, email, new_password)
     if new_password is not None:  # every session is gone, this device's included
         return await _signed_in(call, changed, 200)
-    return JSONResponse(await run_in_threadpool(_me, call, changed))
+    return JSONResponse(await _me(call, changed))
 
 
 async def delete_account(call: Call) -> Response:
@@ -167,11 +167,9 @@ async def _checking_password(call: Call, work: Callable[..., Any], *args: Any) -
 
 
 async def _signed_in(call: Call, account: Account, status: int) -> Response:
-    def finish() -> Response:
-        token = call.studio.accounts.start_session(account.id, _device(call), replacing=call.token)
-        return call.sign_in(JSONResponse(_me(call, account), status), token)
-
-    return await run_in_threadpool(finish)
+    token = await run_in_threadpool(
+        call.studio.accounts.start_session, account.id, _device(call), replacing=call.token)
+    return call.sign_in(JSONResponse(await _me(call, account), status), token)
 
 
 def _device(call: Call) -> str:

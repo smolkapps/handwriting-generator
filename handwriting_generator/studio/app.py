@@ -51,6 +51,7 @@ IMAGE_BYTES = 30 << 20
 ARCHIVE_BYTES = 64 << 20
 BODY_SECONDS = 300
 SWEEP_SECONDS = 300
+COUNTING = 60  # seconds, for an account with hundreds of thousands of words on a slow disk
 
 _SAFE = ("GET", "HEAD")
 _LOCAL_HOST = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?", re.IGNORECASE)
@@ -105,11 +106,14 @@ class Studio:
         self.buckets = buckets or Buckets()
         # Learning and rendering can take many seconds, so the small images a page is made of
         # get workers of their own and never wait behind them.
-        self.heavy = heavy or WorkPool(size, per_account=4, waiting=4 * size)
+        # With several people here, one worker is always left for someone else.
+        self.heavy = heavy or WorkPool(
+            size, per_account=4, waiting=4 * size, share=size if config.local else size - 1)
         self.quick = quick or WorkPool(max(1, min(cores // 2, 4)), per_account=200, waiting=800)
         self.uploads = Slots(per_key=3, total=16)  # bodies held in memory
         self.logins = Slots(per_key=4, total=24)   # each may wait for a password check
         self.local_account = self.accounts.ensure_local() if config.local else None
+        self._stored: Dict[str, Tuple[float, int]] = {}  # account: (good until, bytes)
 
     def store(self, account: Account) -> HandStore:
         return HandStore(self.accounts.folder(account.id), self.config.limits)
@@ -117,9 +121,22 @@ class Studio:
     def photos(self, account: Account) -> PhotoBox:
         return PhotoBox(self.accounts.folder(account.id))
 
+    async def storage_used(self, account: Account) -> int:
+        """Bytes of handwriting. Counting a full account's files takes seconds, so
+        the longer a count took, the longer it is reused."""
+        began = time.monotonic()
+        good_until, used = self._stored.get(account.id, (0.0, 0))
+        if began >= good_until:
+            used = await self.quick.run(account.id, COUNTING, jobs.storage_used, self.store(account))
+            if len(self._stored) > 10_000:
+                self._stored.clear()
+            self._stored[account.id] = (began + 20 * (time.monotonic() - began), used)
+        return used
+
     def sweep(self) -> None:
         for folder in self.accounts.sweep():
             PhotoBox(folder).sweep()
+            HandStore(folder).sweep()
 
 
 class Call:

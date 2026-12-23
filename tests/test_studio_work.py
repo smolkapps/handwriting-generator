@@ -151,6 +151,64 @@ def test_nobody_waits_forever(pool, monkeypatch):
     assert (late.status, late.code) == (503, "busy") and late.retry_after
 
 
+def finishing_order(pool, calls):
+    """Start ``[(account, seconds), ...]`` in order; who finishes when."""
+    done = []
+
+    async def one(account, seconds):
+        await pool.run(account, 5, time.sleep, seconds)
+        done.append(account)
+
+    async def everyone():
+        await asyncio.gather(*(one(*call) for call in calls))
+
+    asyncio.run(everyone())
+    return "".join(done)
+
+
+def test_nobody_queues_behind_someone_elses_pile():
+    pool = WorkPool(1, per_account=9, waiting=9)
+    try:
+        assert finishing_order(pool, [("a", 0.05)] * 4 + [("b", 0.05), ("c", 0.05)]) == "abcaaa"
+    finally:
+        pool.close()
+
+
+def test_one_account_cannot_take_every_worker():
+    pool = WorkPool(2, per_account=9, waiting=9, share=1)
+    try:
+        asyncio.run(asyncio.wait_for(_both(pool), 30))  # start both workers first
+        order = finishing_order(pool, [("a", 0.5), ("a", 0.5), ("b", 0.05)])
+    finally:
+        pool.close()
+    assert order == "baa", "b found a worker free although a had asked for both"
+
+
+async def _both(pool):
+    await asyncio.gather(pool.run("a", 20, time.sleep, 0.1), pool.run("b", 20, time.sleep, 0.1))
+
+
+def test_someone_who_gives_up_does_not_keep_their_turn(pool, monkeypatch):
+    """Whoever stops waiting, by timing out or by closing the tab, frees their place."""
+    monkeypatch.setattr(work, "LONGEST_WAIT", 0.1)
+
+    async def crowd():
+        first = asyncio.ensure_future(pool.run("a", 5, time.sleep, 0.4))
+        await asyncio.sleep(0.02)
+        late = asyncio.ensure_future(pool.run("b", 5, abs, -1))
+        with pytest.raises(Problem):
+            await late
+        closed = asyncio.ensure_future(pool.run("b", 5, abs, -1))
+        await asyncio.sleep(0.02)
+        closed.cancel()
+        await asyncio.gather(first, closed, return_exceptions=True)
+        return await pool.run("c", 5, abs, -7)
+
+    assert asyncio.run(crowd()) == 7
+    turns = pool._turns
+    assert turns._free == 1 and not (turns._waiting or turns._running or turns._served)
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the memory limit is only enforced on Linux")
 def test_a_memory_hog_is_refused(pool):
     with pytest.raises(Problem) as caught:

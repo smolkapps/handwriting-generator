@@ -265,3 +265,45 @@ def test_running_as_the_wrong_user_is_caught(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(os, "geteuid", lambda: tmp_path.stat().st_uid + 1)
     assert main(["accounts", "--data", str(tmp_path), "list"]) == 1
     assert "sudo -u" in capsys.readouterr().err
+
+
+def test_a_slow_storage_count_is_not_repeated_for_every_request(tmp_path):
+    """Counting a full account means looking at hundreds of thousands of files."""
+    import asyncio
+
+    counts = []
+
+    class Slow:
+        async def run(self, account, seconds, job, store):
+            counts.append(account)
+            await asyncio.sleep(0.05)
+            return 1000 + len(counts)
+
+    studio = make_studio(tmp_path, quick=Slow())
+    ann = studio.accounts.sign_up("ann@example.com", "correct horse battery", "", None)
+
+    async def ask():
+        return [await studio.storage_used(ann) for _ in range(5)]
+
+    assert asyncio.run(ask()) == [1001] * 5
+    assert len(counts) == 1
+
+
+def test_overviews_are_read_again_only_when_a_hand_changes(tmp_path, monkeypatch):
+    from handwriting_generator.hand import HandStore
+    from handwriting_generator.studio import jobs
+
+    store = HandStore(tmp_path)
+    store.create("Print")
+    cursive = store.create("Cursive")
+    opened = []
+    real = HandStore.open
+    monkeypatch.setattr(HandStore, "open", lambda self, i: opened.append(i) or real(self, i))
+    assert [h["name"] for h in jobs.summaries(store)] == ["Cursive", "Print"]
+    assert [h["name"] for h in jobs.summaries(store)] == ["Cursive", "Print"]
+    assert sorted(opened) == ["cursive", "print"]
+    cursive.update_info(name="Letters")
+    assert {h["name"] for h in jobs.summaries(store)} == {"Letters", "Print"}
+    assert opened.count("cursive") == 2 and opened.count("print") == 1
+    (cursive.path / "hand.json").write_text("{ damaged")
+    assert [h["name"] for h in jobs.summaries(store)] == ["Print"], "one bad hand doesn't hide the others"

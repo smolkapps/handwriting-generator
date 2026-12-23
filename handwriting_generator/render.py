@@ -189,24 +189,28 @@ def _lay_out(scribe: Scribe, text: str, o: RenderOptions) -> List[_Sheet]:
 def _break_lines(scribe: Scribe, text: str, column: float, variation: float, rng) -> List[List[_Spot]]:
     """Write word after word, starting a new line when one won't fit."""
     lines: List[List[_Spot]] = []
+    most = max(8, int(2.5 * column))  # more letters than any line holds
     for paragraph in text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ").split("\n"):
         indent = min(0.55 * (len(paragraph) - len(paragraph.lstrip(" "))), 0.5 * column)
         line: List[_Spot] = []
         state = _hand_at_rest(rng, variation)
         todo = [w for w in paragraph.split(" ") if w]
         while todo:
+            # A "word" can be a whole page long, so write no more of it than could fit.
             text_word = todo.pop(0)
+            text_word, rest = text_word[:most], text_word[most:]
             written = scribe.write(text_word, rng, variation)
             space = scribe.space * (1.0 + 0.12 * variation * float(np.clip(rng.normal(), -1.3, 1.8)))
             x = line[-1].x + written.follow(line[-1].word, space) if line else indent - written.left
-            if x + written.right > column and line:
+            if (rest or x + written.right > column) and line:
                 lines.append(line)
                 line, indent, state = [], 0.0, _hand_at_rest(rng, variation)
                 x = -written.left
-            if x + written.right > column and len(text_word) > 1:
-                wide = written.right - written.left
-                keep = max(1, min(len(text_word) - 1, int(len(text_word) * column / wide)))
-                todo[:0] = [text_word[:keep], text_word[keep:]]
+            if (rest or x + written.right > column) and len(text_word) > 1:
+                fit = len(text_word) * column / (written.right - written.left)
+                keep = max(1, min(len(text_word) - 1, int(0.96 * fit)))  # it varies a little when rewritten
+                todo[:0] = [text_word[:keep], text_word[keep:] + rest]
+                most = min(most, int(1.3 * fit) + 4)
                 continue
             drift, slope = state
             drift = 0.7 * drift + 0.035 * variation * float(rng.normal())

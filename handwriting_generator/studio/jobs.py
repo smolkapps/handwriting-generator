@@ -6,6 +6,7 @@ returns bytes or JSON-ready values.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 from collections import Counter, OrderedDict
@@ -15,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from .. import learn, photo, prompts, render, sheet, style
+from ..errors import HandwritingError
 from ..hand import Hand, HandStore, Word
 from ..render import MAX_PAGES
 from .photos import PhotoBox
@@ -22,6 +24,7 @@ from .photos import PhotoBox
 __all__ = ["MAX_PAGES"]
 
 _recent: "OrderedDict[Tuple[Any, ...], Hand]" = OrderedDict()
+_overviews: "OrderedDict[Tuple[str, int, int], Dict[str, Any]]" = OrderedDict()
 
 
 def ready() -> None:
@@ -52,7 +55,29 @@ def word_item(w: Word) -> Dict[str, Any]:
 
 
 def summaries(store: HandStore) -> List[Dict[str, Any]]:
-    return [summary(store, h) for h in store.all()]
+    """Every readable hand, most recently changed first."""
+    found = []
+    for hand_id in store.ids():
+        with contextlib.suppress(HandwritingError, OSError):
+            found.append(_overview(store, hand_id))
+    return sorted(found, key=lambda h: h["updated"], reverse=True)
+
+
+def _overview(store: HandStore, hand_id: str) -> Dict[str, Any]:
+    """A hand's summary, kept until its file changes: reading one can mean 5,000 words."""
+    path = store.hands_dir / hand_id / "hand.json"
+    now = path.stat()
+    key = (str(path), now.st_ino, now.st_mtime_ns)
+    if key not in _overviews:
+        _overviews[key] = summary(store, store.open(hand_id))
+        while len(_overviews) > 2000:
+            _overviews.popitem(last=False)
+    _overviews.move_to_end(key)
+    return _overviews[key]
+
+
+def storage_used(store: HandStore) -> int:
+    return store.usage_bytes()
 
 
 def detail(store: HandStore, hand_id: str) -> Dict[str, Any]:

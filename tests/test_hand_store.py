@@ -202,3 +202,20 @@ def test_old_letter_packs_still_open(tmp_path):
     assert hand.ink(hand.words[0]).shape == (50, 30)
     hand.add_words("screen", [word("cd")])
     assert [w.text for w in Hand.load("old", home=tmp_path).words] == ["a", "cd"]
+
+
+def test_what_a_stopped_import_left_behind_is_cleared_away(tmp_path):
+    """A worker killed for taking too long can't tidy up, and the leftovers count as storage."""
+    import os
+    import time
+
+    store = HandStore(tmp_path)
+    store.create("Keep me")
+    for name, age in ((".importing-aaaa", 7200), (".deleting-old-bbbb", 7200), (".importing-now", 5)):
+        folder = store.hands_dir / name
+        folder.mkdir()
+        (folder / "hand.json").write_text("{}")
+        os.utime(folder, (time.time() - age,) * 2)
+    store.sweep()
+    assert sorted(p.name for p in store.hands_dir.iterdir()) == [".importing-now", "keep-me"]
+    HandStore(tmp_path / "nobody-yet").sweep()

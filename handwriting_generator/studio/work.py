@@ -14,10 +14,9 @@ import os
 import queue
 import signal
 import sys
-import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..errors import HandwritingError
 from .guards import STATUS, Problem, Slots
@@ -50,10 +49,62 @@ def describe(exc: BaseException) -> str:
     return " | caused by ".join(parts)
 
 
+class _Turns:
+    """Whose call runs next when there are more calls than workers.
+
+    The account with the fewest running goes first, then the one served longest
+    ago, so nobody waits behind someone else's queue. No account holds more than
+    ``most`` workers, so a newcomer finds one free. Only used from the event loop.
+    """
+
+    def __init__(self, size: int, most: int) -> None:
+        self._free, self._most = size, most
+        self._clock = 0
+        self._served: Dict[str, int] = {}  # when each account last had a turn
+        self._running: List[str] = []
+        self._waiting: List[Tuple[str, "asyncio.Future[None]"]] = []
+
+    def join(self, account: str) -> "asyncio.Future[None]":
+        turn = asyncio.get_running_loop().create_future()
+        self._waiting.append((account, turn))
+        self._deal()
+        return turn
+
+    def leave(self, account: str, turn: "asyncio.Future[None]") -> None:
+        if turn.done():
+            self._free += 1
+            self._running.remove(account)
+            self._deal()
+        else:
+            self._waiting.remove((account, turn))
+        if account not in self._running and all(a != account for a, _ in self._waiting):
+            self._served.pop(account, None)
+
+    def _deal(self) -> None:
+        def patience(place: int) -> Tuple[int, int]:
+            account = self._waiting[place][0]
+            return self._running.count(account), self._served.get(account, 0)
+
+        while self._free and self._waiting:
+            place = min(range(len(self._waiting)), key=patience)
+            account, turn = self._waiting[place]
+            if self._running.count(account) >= self._most:
+                return
+            del self._waiting[place]
+            self._free -= 1
+            self._running.append(account)
+            self._clock += 1
+            self._served[account] = self._clock
+            turn.set_result(None)
+
+
 class WorkPool:
-    def __init__(self, size: int, *, per_account: int, waiting: int) -> None:
+    """``size`` workers. ``share`` caps how many of them one account may use at once."""
+
+    def __init__(self, size: int, *, per_account: int, waiting: int, share: Optional[int] = None) -> None:
         self.size = size
         self._slots = Slots(per_account, size + waiting)
+        self._turns = _Turns(size, max(1, share or size))
         self._threads = ThreadPoolExecutor(size, thread_name_prefix="work")
         self._workers = [_Worker() for _ in range(size)]
         # Last in, first out: a busy studio grows to full size, a quiet one keeps one warm worker.
@@ -64,12 +115,19 @@ class WorkPool:
 
     def warm(self, fn: Callable[[], Any]) -> None:
         """Start one worker in the background, so the first person doesn't wait for it."""
-        self._threads.submit(self._work, time.monotonic(), _STARTUP, fn, ())
+        self._threads.submit(self._work, _STARTUP, fn, ())
 
     async def run(self, account_id: str, seconds: float, fn: Callable[..., Any], *args: Any) -> Any:
         with self._slots.hold(account_id):
-            loop = asyncio.get_running_loop()
-            return await loop.run_in_executor(self._threads, self._work, time.monotonic(), seconds, fn, args)
+            turn = self._turns.join(account_id)
+            try:
+                await asyncio.wait({turn}, timeout=LONGEST_WAIT)
+                if not turn.done():
+                    raise _busy()
+                loop = asyncio.get_running_loop()
+                return await loop.run_in_executor(self._threads, self._work, seconds, fn, args)
+            finally:
+                self._turns.leave(account_id, turn)
 
     def close(self) -> None:
         self._closed = True
@@ -80,14 +138,18 @@ class WorkPool:
         for w in self._workers:
             w.stop()
 
-    def _work(self, queued: float, seconds: float, fn: Callable[..., Any], args: Tuple[Any, ...]) -> Any:
-        if self._closed or time.monotonic() - queued > LONGEST_WAIT:
-            raise Problem(503, "busy", "The studio is busy right now. Try again in a moment.", 5)
+    def _work(self, seconds: float, fn: Callable[..., Any], args: Tuple[Any, ...]) -> Any:
+        if self._closed:
+            raise _busy()
         worker = self._idle.get_nowait()  # there are as many workers as threads
         try:
             return worker.call(seconds, fn, args)
         finally:
             self._idle.put(worker)
+
+
+def _busy() -> Problem:
+    return Problem(503, "busy", "The studio is busy right now. Try again in a moment.", 5)
 
 
 class _Worker:

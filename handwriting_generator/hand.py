@@ -266,6 +266,13 @@ class HandStore:
     def usage_bytes(self) -> int:
         return _tree_bytes(self.hands_dir)
 
+    def sweep(self) -> None:
+        """Clear away imports and deletes that were stopped halfway, long ago."""
+        with contextlib.suppress(OSError):
+            for entry in os.scandir(self.hands_dir):
+                if entry.name.startswith((".importing-", ".deleting-")) and entry.stat().st_mtime < time.time() - 3600:
+                    shutil.rmtree(entry.path, ignore_errors=True)
+
     def import_hand(self, data: bytes, *, name: Optional[str] = None) -> "Hand":
         """Rebuild a hand from an exported file, trusting nothing inside it.
 

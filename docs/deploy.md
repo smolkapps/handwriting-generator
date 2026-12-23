@@ -48,13 +48,17 @@ studio-accounts delete ann@example.com    # deletes their handwriting too, and a
 ```
 
 The studio sends no email, so you pass the links on yourself. Start `serve` with `--signup open` to let anyone create
-an account, or `--signup closed` to stop invitations as well.
+an account, or `--signup closed` to stop invitations as well. With open sign-up, trying to register an address shows
+whether it already has an account, because the form has to say so.
 
 ## How much machine it needs
 
 Learning and rendering run in worker processes, one fewer than the number of cores, plus up to four small ones for the
 little images on each page. They start as they're needed. On Linux each worker is limited to 3 GB, and a call that runs
 too long is stopped (45 seconds for learning, 30 for rendering). `MemoryMax` in the unit file caps all of it together.
+
+When it's busy, accounts take turns however much each has asked for, and with two or more workers no account can hold
+all of them. Two cores leave one worker, so give it four if more than a few people will use it at once.
 
 Each account can store 500 MB of handwriting, which `--storage-mb` changes. Uploaded photos come on top of that, up to
 ten per account at 30 MB each, and are deleted after an hour or as soon as they've been learned from.
