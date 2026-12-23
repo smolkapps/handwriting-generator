@@ -15,6 +15,7 @@ from scipy import ndimage as ndi
 from .compose import BLEND, Piece, Scribe, Written, scribe_for
 from .errors import HandwritingError, LimitReached
 from .hand import Hand
+from .learn import plain_text
 
 # Width, height and margin in millimetres.
 _SHEETS = {
@@ -180,23 +181,24 @@ def _lay_out(scribe: Scribe, text: str, o: RenderOptions) -> List[_Sheet]:
 def _break_lines(scribe: Scribe, text: str, column: float, variation: float, rng) -> List[List[_Spot]]:
     """Write word after word, starting a new line when one won't fit."""
     lines: List[List[_Spot]] = []
-    for paragraph in text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ").split("\n"):
+    most = int(3 * column) + 1  # no line has room for more letters than this
+    for paragraph in plain_text(text).replace("\t", "    ").split("\n"):
         indent = min(0.55 * (len(paragraph) - len(paragraph.lstrip(" "))), 0.5 * column)
         line: List[_Spot] = []
         state = _hand_at_rest(rng, variation)
         todo = [w for w in paragraph.split(" ") if w]
         while todo:
             text_word = todo.pop(0)
-            written = scribe.write(text_word, rng, variation)
+            written = scribe.write(text_word[:most], rng, variation)
             space = scribe.space * (1.0 + 0.12 * variation * float(np.clip(rng.normal(), -1.3, 1.8)))
             x = line[-1].x + written.follow(line[-1].word, space) if line else indent - written.left
             if x + written.right > column and line:
                 lines.append(line)
                 line, indent, state = [], 0.0, _hand_at_rest(rng, variation)
                 x = -written.left
-            if x + written.right > column and len(text_word) > 1:
+            if (x + written.right > column or len(text_word) > most) and len(text_word) > 1:
                 wide = written.right - written.left
-                keep = max(1, min(len(text_word) - 1, int(len(text_word) * column / wide)))
+                keep = max(1, min(len(text_word) - 1, most, int(min(len(text_word), most) * column / max(wide, 0.1))))
                 todo[:0] = [text_word[:keep], text_word[keep:]]
                 continue
             drift, slope = state
