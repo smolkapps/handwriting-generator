@@ -16,7 +16,7 @@ from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
 from .photo import Crop, open_photo
-from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, settle_cuts, shape
+from .split import NOBODY, body, describe_joins, drop_crumbs, owners, profile, shape
 
 _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
@@ -233,7 +233,7 @@ def _file_line(
     if not matches:
         return []
     base, tilt = view.baseline, view.lean
-    spans = [settle_cuts(ink, view.to_source(f.cuts), base, size, tilt) for f in matches]
+    spans = [view.to_source(f.cuts).tolist() for f in matches]
     # Lay out every letter on the line, with a stand-in wherever ink belongs to no
     # word, so a neighbour's tail or a crossed-out word is never filed as a letter.
     text, cuts, first = "", [], []

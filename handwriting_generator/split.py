@@ -184,32 +184,6 @@ def shape(ink: np.ndarray, baseline: float, x_height: float, lean: float) -> Lis
             float((across.mean() - left) / wide), float(up.mean()), float(across.std()), float(up.std())]
 
 
-def settle_cuts(
-    ink: np.ndarray, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
-) -> List[float]:
-    """Nudge each split to the cleanest place nearby, usually mid-connector.
-
-    Cleanest means crossing one thin stroke, or none. Crossing two would slice
-    into a letter, such as the left side of an "a" or "e".
-    """
-    cuts = [float(c) for c in cuts]
-    if len(cuts) < 3:
-        return cuts
-    amount, strokes, left = _upright_columns(ink, baseline, x_height, lean)
-    reach, out = 0.3 * x_height, list(cuts)
-    for i in range(1, len(cuts) - 1):
-        lo = max(cuts[i] - reach, out[i - 1] + 0.15 * x_height)
-        hi = min(cuts[i] + reach, cuts[i + 1] - 0.15 * x_height)
-        if hi <= lo:
-            continue
-        spots = np.arange(lo, hi, max(0.5, x_height / 60))
-        at = np.clip(np.round(spots - left - 0.5).astype(np.int64), 0, len(amount) - 1)
-        away = (spots - cuts[i]) / reach
-        price = amount[at] / x_height + 0.12 * np.maximum(strokes[at] - 1.0, 0.0) + 0.16 * away**2
-        out[i] = float(spots[int(np.argmin(price))])
-    return out
-
-
 def describe_joins(
     ink: np.ndarray, owner: np.ndarray, cuts: Sequence[float], baseline: float, x_height: float, lean: float,
 ) -> List[List[float]]:
@@ -314,28 +288,9 @@ def _centre(ink, x, height, baseline, x_height, lean) -> Optional[Tuple[float, f
     return best
 
 
-def _upright_columns(ink: np.ndarray, baseline: float, x_height: float, lean: float):
-    """For each upright column of the body: ink, strokes crossed, and column 0's x."""
-    a, b = max(0, int(baseline - 1.3 * x_height)), min(ink.shape[0], int(baseline + 0.3 * x_height) + 1)
-    body_ink = ink[a:b]
-    up = baseline - np.arange(a, b) - 0.5
-    moves = lean * up
-    left = -int(np.ceil(max(0.0, moves.max(initial=0.0)))) - 1
-    width = ink.shape[1] + int(np.ceil(np.abs(moves).max(initial=0.0))) * 2 + 3
-    upright = np.zeros((b - a, width), np.float32)
-    at = np.arange(ink.shape[1])
-    for r in range(b - a):
-        x = np.round(at - moves[r]).astype(np.int64) - left
-        ok = (x >= 0) & (x < width)
-        upright[r, x[ok]] = body_ink[r, ok]
-    on = upright > 0.35
-    strokes = (on[1:] & ~on[:-1]).sum(0) + on[0]
-    return ndi.gaussian_filter1d(upright.sum(0), 0.6), ndi.maximum_filter1d(strokes, 3).astype(float), float(left)
-
-
 def _runs(on: np.ndarray):
     edge = np.diff(np.r_[0, on.astype(np.int8), 0])
     return list(zip(np.nonzero(edge == 1)[0], np.nonzero(edge == -1)[0]))
 
 
-__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "settle_cuts", "shape"]
+__all__ = ["BODY", "NOBODY", "body", "clearance", "describe_joins", "drop_crumbs", "owners", "profile", "shape"]
