@@ -261,6 +261,31 @@ def test_tall_loops_get_smaller_letters_instead_of_running_into_the_next_line(tm
     assert loopy.x_mm < 0.75 * plain.x_mm
 
 
+def test_capitals_and_digits_stand_apart_even_in_joined_writing(hands):
+    """"HAPPY 1984" in cursive came out as one tangle, because every pair was taken to be joined."""
+    scribe = Scribe(hands["cursive"])
+    for text in ("HAPPY", "1984", "NASA", "(1984)"):
+        pieces = scribe.write(text, np.random.default_rng(2), 0.0).pieces
+        assert len(pieces) == len(text)
+        for one, two in zip(pieces, pieces[1:]):
+            apart = (scribe.outline(two)[0] + two.x) - (scribe.outline(one)[1] + one.x)
+            assert np.nanmin(np.where(np.isfinite(apart), apart, np.nan)) > 0.05, text
+
+
+def test_borrowed_letters_are_drawn_with_the_same_pen(hands):
+    """Thinning the built-in font to a fine pen used to eat the thin parts of its letters."""
+    from handwriting_generator.compose import _font_ink, font_letter
+
+    for ch in "DSKZQgjq":
+        whole, used = ndi.label(_font_ink(ch) > 0.5, np.ones((3, 3)))[1], []
+        for pen in (0.08, 0.13, 0.25):
+            word = font_letter(ch, 2.6, pen)
+            ink = _font_ink(ch, round(word.pen * word.x_height, 1))
+            assert ndi.label(ink > 0.5, np.ones((3, 3)))[1] == whole, f"{ch} broke up"
+            used.append(ink.sum() / pen)
+        assert max(used) < 1.5 * min(used), f"the {ch} isn't as thick as the pen"
+
+
 def test_a_borrowed_letter_sits_beside_its_neighbours_not_on_them(tmp_path):
     """The built-in font stands in for letters not learned yet. In joined writing it was
     pushed half a letter into the next one."""

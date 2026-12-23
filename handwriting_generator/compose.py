@@ -155,7 +155,9 @@ class Scribe:
     def join_chance(self, a: str, b: str) -> float:
         """How likely this person is to join ``a`` to ``b``, from what they wrote."""
         guess = 0.0
-        for key, trust in (("", 1.0), (a, 2.0), (a + b, 1.0)):
+        # Digits, marks and capitals after capitals stand alone unless seen otherwise.
+        usual = (("", 1.0), (a, 2.0)) if a.isalpha() and b.islower() else ()
+        for key, trust in (*usual, (a + b, 1.0)):
             joined, seen = self._met.get(key, (0.0, 0.0))
             guess = (joined + trust * guess) / (seen + trust)
         return guess
@@ -171,7 +173,7 @@ class Scribe:
             if not self.knows(text[i]):
                 if text[i] not in missing:
                     missing.append(text[i])
-                pieces.append(Piece(font_letter(text[i], round(self.tall, 1)), 0, 1))
+                pieces.append(Piece(font_letter(text[i], round(self.tall, 1), round(self.pen, 2)), 0, 1))
                 i += 1
                 continue
             j = i
@@ -271,11 +273,8 @@ class Scribe:
                     0.5 * (min(leave[3], 1.6 * self.pen) + min(enter[3], 1.6 * self.pen)),
                 )
                 continue
-            gap = self._gap(a, b)
-            if borrowed and self.join_chance(a, b) > 0.5:
-                # With no joining stroke to run into, a borrowed letter just touches, once
-                # its strokes are as thick as this person's.
-                gap = sum(max(0.0, min(0.12, 0.5 * (self.pen - p.word.pen))) for p in (prev, piece))
+            # With no joining stroke to run into, a borrowed letter in joined writing just touches.
+            gap = 0.0 if borrowed and self.join_chance(a, b) > 0.5 else self._gap(a, b)
             piece.x = prev.x + gap + 0.05 * variation * float(rng.normal()) - clearance(right, left)
         sides = [(left + p.x, right + p.x) for p in pieces for left, right in [self.outline(p)]]
         if not sides:
@@ -299,7 +298,7 @@ class Scribe:
 
     def _cut_up(self, word: Word) -> Tuple[np.ndarray, np.ndarray, list]:
         if word.source == _FONT:
-            ink = _font_ink(word.text)
+            ink = _font_ink(word.text, round(word.pen * word.x_height, 1))
         else:
             ink = self.hand.ink(word).astype(np.float32) / 255.0
         owner = owners(ink, word.text, word.cuts, word.baseline, word.x_height, word.slant)
@@ -426,22 +425,22 @@ _FONT_X = 64.0
 
 
 @functools.lru_cache(maxsize=1024)
-def font_letter(ch: str, tall: float = 1.75) -> Word:
+def font_letter(ch: str, tall: float = 1.75, pen: float = 0.13) -> Word:
     """A stand-in from the built-in font, shaped like a stored word.
 
     ``tall`` is how high this writer's tall letters reach, so a borrowed capital
-    stands as high as their own.
+    stands as high as their own, and ``pen`` how wide their pen is.
     """
     ink = _font_ink(ch)
-    cols = np.nonzero(ink.max(0) > 0.1)[0]
-    lo, hi = (float(cols[0]), float(cols[-1] + 1)) if len(cols) else (0.0, 0.5 * _FONT_X)
     base = _font()[1]
     top = base - float(np.nonzero(ink.max(1) > 0.1)[0].min(initial=int(base)))
     # Calling its x-height smaller is what makes the letter come out larger.
-    size = top / _FONT_X / tall if ch.isupper() or ch.isdigit() or ch in "bdfhkl" else 1.0
+    size = _FONT_X * (top / _FONT_X / tall if ch.isupper() or ch.isdigit() or ch in "bdfhkl" else 1.0)
+    cols = np.nonzero(_font_ink(ch, round(pen * size, 1)).max(0) > 0.1)[0]
+    lo, hi = (float(cols[0]), float(cols[-1] + 1)) if len(cols) else (0.0, 0.5 * _FONT_X)
     return Word(
-        id=f"font-{ord(ch):x}-{tall}", text=ch, ink="", w=ink.shape[1], h=ink.shape[0], baseline=base,
-        x_height=_FONT_X * size, slant=0.0, pen=pen_width(ink) / (_FONT_X * size), cuts=[lo, hi], source=_FONT,
+        id=f"font-{ord(ch):x}-{tall}-{pen}", text=ch, ink="", w=ink.shape[1], h=ink.shape[0], baseline=base,
+        x_height=size, slant=0.0, pen=pen, cuts=[lo, hi], source=_FONT,
     )
 
 
@@ -455,12 +454,19 @@ def _font() -> Tuple[ImageFont.FreeTypeFont, float]:
 
 
 @functools.lru_cache(maxsize=512)
-def _font_ink(ch: str) -> np.ndarray:
+def _font_ink(ch: str, pen: float = 0.0) -> np.ndarray:
+    """The built-in letter, redrawn with a pen ``pen`` pixels wide if one is given."""
     font, base = _font()
     box = font.getbbox(ch, anchor="ls")
     im = Image.new("L", (int(box[2] - min(0, box[0])) + 24, int(4.6 * _FONT_X)), 0)
     ImageDraw.Draw(im).text((12 - min(0, box[0]), base), ch, font=font, fill=255, anchor="ls")
-    return np.asarray(im, np.float32) / 255.0
+    ink = np.asarray(im, np.float32) / 255.0
+    if not pen or not ink.any():
+        return ink
+    # Thinning its edges would break the thin parts, so follow the middle of each stroke.
+    depth = ndi.distance_transform_edt(ink > 0.5)
+    middle = (depth > 0) & (depth > ndi.maximum_filter(depth, 3) - 0.4)
+    return np.clip(0.5 * pen + 0.5 - ndi.distance_transform_edt(~middle), 0.0, 1.0).astype(np.float32)
 
 
 @functools.lru_cache(maxsize=3)
