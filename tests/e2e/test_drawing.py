@@ -247,3 +247,12 @@ def test_a_long_word_a_page_needs_is_cut_to_fit_a_phone(open_page, studio_url, g
     page.get_by_label("Text", exact=True).fill("think about our incomprehensible%")
     page.get_by_role("link", name="Write a word to add them").click()
     expect(page.locator(".prompt-word")).to_have_text(re.compile("ble%$"))
+
+
+def test_a_finger_can_press_done_right_after_the_pencil(open_page, studio_url, give_hand, write):
+    """Touches below the canvas were taken for a resting palm for so long that the first press did nothing."""
+    page, _ = start(open_page, studio_url, give_hand)
+    next_word(page, write, pointer="pen")
+    page.wait_for_timeout(450)
+    page.get_by_role("button", name="Done").tap()
+    expect(page.get_by_role("heading", name=re.compile(r"\d+ words? learned|No words"))).to_be_visible(timeout=30000)
