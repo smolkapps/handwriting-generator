@@ -51,7 +51,7 @@ photo.preview(image_bytes, max_side=1600) -> (jpeg_bytes, width, height)
 photo.read_text(image_bytes, crop=None, turn=0) -> str   # "" when no reader is available
 photo.can_read_text() -> bool
 
-prompts.next_words(hand, count, skip=()) -> list[str]
+prompts.next_words(hand, count, skip=(), max_letters=12) -> list[str]
 prompts.passage(hand) -> list[str]
 sheet.sheet_pdf(style) -> bytes                          # printable ruled word sheet
 
@@ -180,7 +180,7 @@ someone confirms it).
 
 | Request | Body | Returns |
 |---|---|---|
-| `GET /api/hands/{id}/prompts?count=8&skip=word,word` | | `{"words": ["quick", …]}`, chosen to fill the biggest gaps |
+| `GET /api/hands/{id}/prompts?count=8&max_letters=9&skip=word,word` | | `{"words": ["quick", …]}`, chosen to fill the biggest gaps. `max_letters` keeps words short enough for a phone screen |
 | `GET /api/hands/{id}/passage` | | `{"lines": ["…"]}`, a short text to copy onto any paper |
 | `POST /api/hands/{id}/strokes` | see below | `LearnResult` |
 | `POST /api/photos` | raw image or PDF | `{"id", "width", "height"}`. Kept for one hour, then deleted |
