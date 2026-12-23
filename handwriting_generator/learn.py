@@ -72,7 +72,7 @@ def learn_strokes(
     for entry in words:
         text = clean_text(str(entry["text"])).strip()
         drawn = _draw_strokes(entry)
-        if not text or " " in text or drawn is None:
+        if len(text.split()) != 1 or drawn is None:
             report.skipped.append({"text": text, "reason": "Nothing was written."})
             continue
         ink, base, x_height = drawn
@@ -106,7 +106,7 @@ def edit_word(
     ink = hand.ink(word).astype(np.float32) / 255.0
     if text is not None and clean_text(text).strip() != word.text:
         text = clean_text(text).strip()
-        if not text or " " in text or len(text) > MAX_WORD_LETTERS:
+        if len(text.split()) != 1 or len(text) > MAX_WORD_LETTERS:
             raise HandwritingError("Type the one word that is written here.")
         view = look(ink, word.baseline, word.x_height, word.slant)
         (found,), _ = align(model().read(view.image), view.image, [text])
