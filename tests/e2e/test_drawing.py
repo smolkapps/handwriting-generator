@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from .conftest import expect, finger_drag
+from .conftest import expect, finger_drag, soon
 
 
 def start(open_page, studio_url, give_hand, size="tablet", **options):
@@ -42,7 +42,8 @@ def test_a_resting_palm_leaves_no_marks(open_page, studio_url, give_hand, write)
     write(page, "l", pointer="touch")  # a finger after the pen has been used
     page.get_by_role("button", name="Next").click()
     expect(page.locator(".prompt-word")).not_to_have_text(text)
-    page.wait_for_timeout(300)
+    soon(page, lambda: sent)
+    page.wait_for_timeout(300)  # and nothing more
     assert [w["text"] for w in sent] == [text]
     points = [p for s in sent[0]["strokes"] for p in s]
     assert points and not any(x > box["width"] - 60 and y > box["height"] - 50 for x, y, _, _ in points)

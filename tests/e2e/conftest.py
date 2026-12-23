@@ -291,6 +291,14 @@ def finger_drag(page, x, y, dx, dy, steps=10):
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+def soon(page, check, seconds=10):
+    """Wait for something the server does after the page has moved on, such as a save."""
+    until = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < until, "it never happened"
+        page.wait_for_timeout(50)
+
+
 def no_sideways_scroll(page):
     extra = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert extra <= 0, f"the page is {extra}px wider than the screen"

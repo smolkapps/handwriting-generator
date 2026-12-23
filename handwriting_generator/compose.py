@@ -27,7 +27,6 @@ from scipy import ndimage as ndi
 
 from .fonts import default_font_path
 from .hand import Hand, Word
-from .ink import pen_width
 from .split import BODY, NOBODY, PROFILE_ROWS, PROFILE_TOP, body, clearance, owners, profile
 
 HOP = 0.7  # price of leaving a written word mid-way

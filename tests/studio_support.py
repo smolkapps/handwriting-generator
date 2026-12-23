@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import functools
-import io
 import json
 import time
 import warnings
 
-import numpy as np
-from PIL import Image
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")

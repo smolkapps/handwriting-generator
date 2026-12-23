@@ -1,7 +1,6 @@
 """The list, one handwriting, and keeping or deleting it."""
 
 import re
-from pathlib import Path
 
 import pytest
 

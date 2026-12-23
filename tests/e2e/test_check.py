@@ -1,10 +1,9 @@
 """Going through uncertain words: splits, text, confirming, deleting."""
 
-import json
 
 import pytest
 
-from .conftest import expect, finger_drag
+from .conftest import expect, finger_drag, soon
 
 TO_CHECK = ["brown", "will", "illuminate", "garden"]
 
@@ -104,8 +103,7 @@ def test_correcting_what_a_word_says(open_page, studio_url, give_hand, shot):
     shot(page, "check-split-again")
     page.wait_for_timeout(310)
     says.press("Enter")
-    page.wait_for_timeout(300)
-    assert words(page, studio_url, hand)["welly"]["status"] == "ok"
+    soon(page, lambda: words(page, studio_url, hand)["welly"]["status"] == "ok")
 
 
 def test_deleting_can_be_undone(open_page, studio_url, give_hand, shot):
@@ -120,8 +118,7 @@ def test_deleting_can_be_undone(open_page, studio_url, give_hand, shot):
     page.get_by_role("button", name="Delete word", exact=True).click()
     page.get_by_role("link", name="To check").click()  # leaving finishes the job
     expect(page.get_by_role("heading", name="To check")).to_be_visible()
-    page.wait_for_timeout(300)
-    assert first not in words(page, studio_url, hand)
+    soon(page, lambda: first not in words(page, studio_url, hand))
 
 
 def test_twenty_words_with_the_keyboard(open_page, studio_url, give_hand, shot):
@@ -136,8 +133,7 @@ def test_twenty_words_with_the_keyboard(open_page, studio_url, give_hand, shot):
     page.keyboard.press("Enter")
     expect(page.get_by_text("There is nothing left to check.")).to_be_visible()
     shot(page, "check-finished")
-    page.wait_for_timeout(400)
-    assert page.request.get(f"{studio_url}/api/hands/{hand}").json()["needs_review"] == 0
+    soon(page, lambda: page.request.get(f"{studio_url}/api/hands/{hand}").json()["needs_review"] == 0)
 
 
 def test_a_word_that_was_not_saved_says_so(open_page, studio_url, give_hand):
@@ -157,8 +153,7 @@ def test_a_word_that_was_not_saved_says_so(open_page, studio_url, give_hand):
     page.get_by_role("button", name="Go back to it").click()
     expect(page.get_by_label("This says")).to_have_value(first)
     confirm(page)
-    page.wait_for_timeout(300)
-    assert json.dumps(words(page, studio_url, hand)[first]["status"]) == '"ok"'
+    soon(page, lambda: words(page, studio_url, hand)[first]["status"] == "ok")
 
 
 def test_a_word_that_could_not_be_deleted_comes_back(open_page, studio_url, give_hand):
