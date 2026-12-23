@@ -1,133 +1,101 @@
-# handwriting-generator
+# Handwriting generator
 
-Capture **your real handwriting** (from a 2-minute 1-page natural word sheet, photos of your existing handwritten notes, or a character grid) and render any text into natural handwritten **PNGs** or print-ready **300-DPI multi-page PDFs** (US Letter, A4, 4×6 postcards, 5×7 greeting cards, or transparent overlays).
+Teach it someone's handwriting, print or cursive, and it writes new text in that hand. It learns from a photo of a page
+they've written, or from words written on a screen, and gives you a PDF to print or a PNG. Everything stays on your own
+computer.
 
-Includes a built-in **Handwriting Studio** web UI (`handwrite studio`), biomechanical **neighbor coarticulation** (so repeated letters like the `a`s in `"banana"` or `o`s in `"good book"` never look rubber-stamped), **connected multi-letter ligatures** (`th`, `ing`, `oo`, `ll`, `ch`, `er`, etc.), and **autocorrelated wrist baseline drift** — all running **100% offline** with only `Pillow` and `NumPy`.
+![Three lines of joined handwriting in faded ink on ruled paper: "delphia. I had often heard of Wannamakah's big store and wished to"](docs/images/letter-1893.jpg)
 
-See [`NOTES.md`](NOTES.md) for project lineage, repository consolidation, and architectural details.
+![New text in the same handwriting: "Nobody wrote these words by hand. They were made from the letter above, by joining its own letters in a new order."](docs/images/new-text.png)
 
-## Install
+The first picture is part of a letter from 1893. The second is what this program wrote after learning from that one page.
 
-```bash
-pip install .
-# or, for development with tests:
-pip install -e ".[test]"
-```
+## Try it
 
-## Quick Start: Local Web Studio (Desktop + iPhone Camera)
+You need Python 3.10 or newer. It's tested on macOS and Ubuntu.
 
-```bash
+```sh
+pip install git+https://github.com/smolkapps/handwriting-generator
 handwrite studio --open
-# Or expose on your LAN / Tailscale IP to snap handwriting photos straight from iPhone Safari:
-handwrite studio --host 0.0.0.0 --port 8765
 ```
 
-From the Web Studio you can:
-1. **Write & Export** live previews to PNG or 300-DPI print PDFs (`4×6 Postcard`, `5×7 Greeting Card`, `US Letter`, `A4`, `Warm Blank`, `Cream Card`, `Lined`, or `Transparent`).
-2. **Capture Handwriting** either by uploading photos of existing handwritten notes (with 1-click OCR transcript prefill + review) or downloading the 1-page **Two-Minute Natural Word Sheet**.
-3. **Inspect & Curate** every captured letter and connected letter-pair in your hand pack, removing any smudged crop in one click.
+That opens the studio in your browser. Start a handwriting, teach it, and write. Use `handwrite studio --lan` instead to
+reach it from a phone or tablet on the same network: the studio shows a code to scan, which works once.
 
-## Three Ways to Capture Your Own Handwriting
+## Teaching it a handwriting
 
-### Option A: Two-Minute Natural Word Sheet (Recommended)
+A handwriting is one person writing one way, so your print, your cursive and your left hand are three of them, and a
+friend's is a fourth. Keep as many as you like. There are three ways to teach one, and you can mix them:
 
-Instead of writing stiff isolated characters inside 250 tiny boxes, print one page of short natural words on ruled lines covering every `a–z` across multiple neighbor contexts, every `A–Z` capital, top connected English pairs (`th`, `ing`, `oo`, `ll`, `ch`, `sh`, `wh`, `qu`, `er`, `ed`), and all digits/punctuation:
+- **Photograph something already written.** A letter or a page of notes works. The program has to know what the page
+  says, so you type the text or, on a Mac, correct the first guess it makes. Line breaks don't matter.
+- **Write on the screen** with a finger, a stylus or a mouse. It asks for words that contain what it hasn't seen yet, and
+  the first twenty cover every lowercase letter.
+- **Print the practice sheet,** fill it in and photograph it. Nothing needs typing, because it knows what the sheet says.
 
-```bash
-handwrite template --mode passage -o word-sheet.pdf
-# Print & write naturally in dark pen, photograph or scan flat, then:
-handwrite ingest -t filled-word-sheet.jpg --name me
+It keeps whole words rather than separate letters, which is how it knows how you join them. When it isn't sure where one
+letter ends and the next begins, it asks you to check the word before using it. More pages give it more versions of each
+letter and more real joins to reuse, so the writing gets better as you add them.
+
+## How well it works
+
+| Measured on | Result |
+| --- | --- |
+| 134 people who print, writing on a tablet | 97% of letters matched to the right ink |
+| 10 people who join their letters, writing on a tablet | 89% |
+| 14 real pages by 10 people, from 1865 to a few years ago | 91% of words found and learned |
+| Apple's text reader looking at those pages | reads 67% of the words |
+| Apple's text reader looking at new text in the same handwritings | reads 72% of the words |
+
+And where it falls short:
+
+- It knows the English alphabet, digits and common punctuation. Anything else comes out in the built-in font.
+- Letters it hasn't seen are borrowed from that font too. One page rarely has every capital, so expect a few of those
+  until you've added more.
+- Where the loops of one line tangle with the next, it leaves out words it can't separate.
+- It can only suggest what a photo says on a Mac. Elsewhere you type the text.
+
+## From the terminal
+
+```sh
+handwrite hands new "My cursive" --style cursive
+handwrite passage my-cursive                   # a text to copy onto any paper
+handwrite learn my-cursive --photo page.jpg --text-file page.txt
+handwrite "Dear Sam, thank you!" --hand my-cursive --page card-4x6 -o card.pdf
 ```
 
-*(The top-center fiducial mark lets `ingest` detect `--mode passage` vs. `--mode grid` automatically, and corner registration marks perspective-correct skewed phone photos.)*
+`handwrite --help` lists the rest. Handwritings live in `~/.handwriting-generator`, or wherever `HANDWRITING_HOME` points,
+and `handwrite hands export` packs one into a file you can move to another computer.
 
-### Option B: Directly From Photos/Scans of Existing Handwritten Notes
+## For several people
 
-Already have handwritten notes on blank or lined notebook paper? Extract a hand pack directly — automatic background shadow normalization and horizontal notebook rule removal are built in:
+`handwrite serve` runs the same studio on a server, with an account for each person and nothing shared between them.
+[docs/deploy.md](docs/deploy.md) covers installing it, invitations, limits and backups.
 
-```bash
-# Most accurate (100% offline pure Python + NumPy): provide a transcript
-handwrite ingest-photo -p page1.jpg --transcript-file page1.txt --name me
+## How it works
 
-# Or omit --transcript to auto-detect words via macOS Apple Vision / Tesseract:
-handwrite ingest-photo -p page1.jpg --name me
+A small neural network, about a megabyte and running on the CPU, scores how much any stretch of ink looks like each
+letter. The program then finds the way of dividing the whole line that fits the text best, the same trick speech
+recognition uses to line up a transcript with a recording. To write a new word, it looks through everything you've
+written for the pieces that need the fewest and smoothest joins, and it avoids a letter it used a moment ago so that
+nothing looks stamped. [NOTES.md](NOTES.md) has the reasoning and the measurements.
 
-# Keep enriching your hand pack over time with more pages:
-handwrite ingest-photo -p page2.jpg --transcript-file page2.txt --name me --merge
+## Working on it
+
+```sh
+pip install -e ".[test]"
+pytest
 ```
 
-### Option C: Classic Character + Ligature Grid
+The browser journeys in `tests/e2e` also need Playwright, and are skipped without it. The web page talks to the engine
+through the API in [docs/studio-api.md](docs/studio-api.md). `tools/` has what it takes to train the letter network again.
 
-```bash
-handwrite template --mode grid --samples 2 --ligatures default -o grid.pdf
-handwrite ingest -t filled-grid.jpg --samples 2 --ligatures default --name me
-```
+## Credits
 
-## CLI Rendering Examples
+The code and the letter network are under the [MIT license](LICENSE). The network learned from openly licensed fonts and
+from letters in NIST Special Database 19, which is in the public domain. The built-in font is Shadows Into Light by
+Kimberly Geswein, under the [SIL Open Font License](handwriting_generator/fonts/OFL.txt).
 
-Two equivalent entry points are installed: `handwriting-generator` and `handwrite`.
-
-```bash
-# Render a 4x6 cream greeting/postcard PDF at 300 DPI in your own handwriting
-handwrite $'Dear Sam,\nThanks again for dinner!\n\nBest,\nAlex' \
-  --hand me --paper cream --page card-4x6 -o card.pdf
-
-# Multi-page 300-DPI US Letter lined notebook PDF from a text file
-handwrite --input letter.txt --hand me --page letter --paper lined -o letter.pdf
-
-# Quick PNG using the bundled handwriting font
-handwrite "Meeting notes" --paper lined --jitter 1.2 --seed 42 -o notes.png
-
-# Transparent ink overlay (for stamping onto existing PDFs/forms)
-handwrite "Approved — M.S." --hand me --paper none --color "#1a1a8a" -o stamp.png
-```
-
-### Render Flags
-
-| Flag | Default | Meaning |
-|------|---------|---------|
-| `TEXT` (positional) | — | Text to render (omit when using `--input`). |
-| `--input`, `-i` | — | Read text from a file (`-` = stdin). |
-| `--output`, `-o` | `handwriting.png` | Output `.png` or multi-page 300-DPI `.pdf`. |
-| `--hand` | — | Render in **your** captured handwriting (pack name or directory). |
-| `--font` | bundled *Shadows Into Light* | Fallback `.ttf`/`.otf` font for uncaptured characters. |
-| `--page` | `auto` | `auto`, `letter`, `a4`, `card-4x6`, `card-5x7`, or `note` (300 DPI). |
-| `--paper` | `blank` | `blank`, `cream`, `lined`, or `none` (transparent). |
-| `--size` | `48` | Font size in points. |
-| `--color` | `#1a1a8a` | Ink color (`#hex`, name, or `rgb(...)`). |
-| `--width` | `1000` | Word-wrap column width in px (`0` disables wrapping in `auto` mode). |
-| `--jitter` | `1.0` | Natural variation strength (`0` = neat & unseeded-deterministic). |
-| `--coarticulation` | `1.0` | Neighbor-conditioned kerning, slant shear, and entry/exit pull. |
-| `--no-ligatures` | off | Disable multi-character connected pairs from the HandPack. |
-| `--line-spacing` | `1.0` | Line-height multiplier. |
-| `--margin` | `40` | Padding around text in px (auto-scaled on print `--page` presets). |
-| `--seed` | none | RNG seed; same text + seed + settings ⇒ byte-identical output. |
-
-## How Natural Inter-Letter Variation Works
-
-Real handwriting is not isolated stickers placed on a straight ruler:
-
-1. **Connected multi-letter ligatures:** Common English combinations (`th`, `ing`, `oo`, `ll`, `ch`, `er`, `ed`, `the`, `and`, etc.) captured in your HandPack stamp intact via greedy longest-match tokenization.
-2. **Factorized motor coarticulation:** Preceding exit topology (high exits `o, v, w, b, r`, overhangs `T, V, W, Y, F, P`, crossbars `t, x, f`, descenders `g, j, p, q, y`) and succeeding entry topology adjust pair kerning (`To`, `Wa`, `th`), vertical baseline pull, forward slant shear, and word-initial / word-final envelope dynamics.
-3. **Context-scored + anti-repeat variant selection:** Glyphs extracted from words remember their `(prev, next, word_pos)` context, prefer matching transitions (e.g. `'t'` in `"myth"` vs. `"math"`), and enforce a hard anti-repeat rule so back-to-back identical letters never reuse the same bitmap.
-4. **Single-pass elastic affine transform & AR(1) wrist motion:** Anisotropic x/y aspect micro-stretch, horizontal shear, and rotation execute in one bicubic pass around the true writing baseline origin, paired with pen-pressure alpha modulation and a smooth mean-reverting baseline drift wave across each line.
-
-## Python Library
-
-```python
-from handwriting_generator import HandwritingRenderer, RenderConfig, render_text
-
-# One-shot PNG or multi-page PDF
-render_text("Hello, world!", "hello.png", hand_path="me", paper="cream", seed=7)
-render_text("Long letter...", "letter.pdf", page="letter", paper="lined", seed=7)
-
-# Reusable renderer
-cfg = RenderConfig(hand_path="me", size=54, paper="cream", coarticulation=1.0, seed=1)
-renderer = HandwritingRenderer(cfg)
-pages = renderer.render_pages("Multi-page text...")
-```
-
-## Licensing
-
-- **Code:** MIT ([`LICENSE`](LICENSE)).
-- **Bundled fallback font:** *Shadows Into Light* by Kimberly Geswein, licensed under the **SIL Open Font License 1.1** ([`handwriting_generator/fonts/OFL.txt`](handwriting_generator/fonts/OFL.txt)).
+The letter in the picture is from Kate V. Hunter to Alice Mary Longfellow, 26 December 1893. It belongs to the National
+Park Service, Longfellow House-Washington's Headquarters, and is in the public domain
+([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Kate_V._Hunter_to_Alice_Mary_Longfellow,_26_December_1893_(6064e7e3-2416-4965-9cf6-02ba9bbacdca).jpg)).
