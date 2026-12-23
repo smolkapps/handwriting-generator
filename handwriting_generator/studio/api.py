@@ -33,6 +33,10 @@ if TYPE_CHECKING:
 TEXT_CHARS = 20_000
 MAX_WORDS, MAX_STROKES, MAX_POINTS = 20, 400, 6000
 FAR = 20_000  # no canvas is larger than this, in CSS pixels
+# A written word spans a handful of x-heights; the longest real one seen is ~51.
+# Far past that the engine resamples the strokes into an enormous view and burns
+# tens of seconds, so a scrawl this stretched is refused before it reaches a worker.
+STROKE_SPAN = 256
 LEARN, RENDER, QUICK = 45, 30, 10  # seconds a worker may take
 READ = 75  # the first time ever, macOS spends half a minute preparing its text reader
 
@@ -572,13 +576,25 @@ def _stroke_word(word: Any) -> Dict[str, Any]:
     strokes = _list(word.get("strokes"), "strokes", MAX_STROKES)
     if sum(len(s) for s in strokes if isinstance(s, list)) > MAX_POINTS:
         raise HandwritingError(f"A word can have at most {MAX_POINTS:,} points.")
+    x_height = _number(word.get("x_height"), "x_height", 2, 4000)
+    drawn = [[_point(p) for p in _list(s, "Each stroke", MAX_POINTS)] for s in strokes]
+    _not_too_stretched(drawn, x_height)
     return {
         "text": _one_word(_text(word, "text", MAX_WORD_LETTERS)),
         "baseline": _number(word.get("baseline"), "baseline", -FAR, FAR),
-        "x_height": _number(word.get("x_height"), "x_height", 2, 4000),
+        "x_height": x_height,
         "pen": _number(word.get("pen"), "pen", 0.1, 200),
-        "strokes": [[_point(p) for p in _list(s, "Each stroke", MAX_POINTS)] for s in strokes],
+        "strokes": drawn,
     }
+
+
+def _not_too_stretched(strokes: List[List[List[float]]], x_height: float) -> None:
+    xs = [p[0] for s in strokes for p in s]
+    if not xs:
+        return  # no points at all is handled later as "nothing was written"
+    ys = [p[1] for s in strokes for p in s]
+    if max(max(xs) - min(xs), max(ys) - min(ys)) > STROKE_SPAN * x_height:
+        raise HandwritingError("Those strokes are spread too far apart for their size.")
 
 
 def _point(point: Any) -> List[float]:

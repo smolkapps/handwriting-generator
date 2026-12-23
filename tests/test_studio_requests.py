@@ -179,6 +179,31 @@ def test_infinity_is_not_a_number(ann):
     assert error(answer) == (400, "invalid")
 
 
+def test_strokes_spread_far_past_their_size_are_refused():
+    """A word whose ink spans thousands of its own x-heights is not handwriting.
+
+    Drawn, it makes the engine resample to an enormous view and spend tens of
+    seconds on a tiny request, so it is turned away during field checks instead.
+    """
+    far = {"text": "ab", "baseline": 0.0, "x_height": 2.0, "pen": 0.1,
+           "strokes": [[[-20000.0, -20000.0, 0.0, 0.5], [20000.0, 20000.0, 1.0, 0.5]]]}
+    with pytest.raises(api.HandwritingError):
+        api._stroke_word(far)
+    # A real long word at a normal size is still fine: ratio well under the cap.
+    ok = {"text": "ab", "baseline": 200.0, "x_height": 64.0, "pen": 6.0,
+          "strokes": [[[0.0, 200.0, 0.0, 0.5], [1500.0, 200.0, 1.0, 0.5]]]}
+    assert api._stroke_word(ok)["x_height"] == 64.0
+
+
+def test_a_sprawling_stroke_word_is_a_fast_400_not_a_slow_worker(ann):
+    """The refusal happens in validation, so it never reaches a worker."""
+    body = word(x_height=2, strokes=[[[-20000, -20000, 0, 0.5], [20000, 20000, 1, 0.5]]])
+    began = time.monotonic()
+    answer = ann.web.post(f"/api/hands/{ann.ids['hand']}/strokes", json=body)
+    assert error(answer) == (400, "invalid")
+    assert time.monotonic() - began < 5, "a validation refusal must not run the engine"
+
+
 @pytest.mark.parametrize("query", [
     "words?limit=0", "words?limit=x", "words?offset=-1", "words?status=bad", "words?letter=ab",
     "prompts?count=999", "prompts?max_letters=1.5", "specimen.png", "specimen.png?text=Hi&height=9999",
