@@ -3,8 +3,9 @@
 import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { count } from "../handwriting.js";
+import { whatIsKept } from "../kept.js";
 import { go, link } from "../router.js";
-import { device, loadSession, session } from "../session.js";
+import { device, loadSession, session, tellOtherTabsDeleted } from "../session.js";
 import { forgetQueues } from "../stroke-queue.js";
 import {
   button, field, loading, openDialog, pageHead, problem, toast, toastError, whileBusy,
@@ -89,9 +90,10 @@ export async function accountView() {
       }),
       h("section", {}, h("h2", {}, "Signed-in devices"), devices),
       h("section", {}, h("h2", {}, "Storage"),
-        h("p", {}, `${megabytes(limits.storage_used)} of ${megabytes(limits.storage_bytes)} used.`)),
+        h("p", {}, `Handwritings use ${megabytes(limits.storage_used)} of ${megabytes(limits.storage_bytes)}.`)),
+      h("section", {}, h("h2", {}, "What is kept, and who can see it"), whatIsKept()),
       h("section", {}, h("h2", {}, "Delete account"),
-        h("p", {}, "This deletes every handwriting in it."),
+        h("p", {}, "This deletes your handwritings, any photos still here, your name and your email address. What you typed is removed from this browser."),
         h("div", { class: "actions" }, button("Delete account", { onclick: deleteAccount })))),
   };
 }
@@ -125,6 +127,7 @@ async function deleteAccount() {
       whileBusy(confirm, "Deleting", async () => {
         try {
           await api.deleteAccount(password.input.value);
+          tellOtherTabsDeleted(session.me.account.id);
           device.clear();
           dialog.close();
           signedOut();
@@ -134,9 +137,10 @@ async function deleteAccount() {
         }
       });
     },
-  }, h("p", {}, hands.length
-    ? `${count(hands.length, "handwriting")} will be deleted: ${hands.map((x) => x.name).join(", ")}. There is no way to get them back.`
-    : "There is no way to get the account back."), password);
+  },
+  hands.length > 0 && h("p", {}, `${count(hands.length, "handwriting")} will be deleted: ${hands.map((x) => x.name).join(", ")}.`),
+  h("p", {}, "Your name, your email address, any photos still here and what you typed in this browser are deleted too. There is no way to get any of it back."),
+  password);
   const dialog = openDialog("Delete your account?", form, {
     actions: [confirm, button("Cancel", { onclick: () => dialog.close() }),
       hands.length > 0 && h("a", { class: "btn quiet", href: link("hands"), onclick: () => dialog.close() }, "Export them first")],

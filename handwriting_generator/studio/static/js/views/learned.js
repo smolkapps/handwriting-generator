@@ -1,10 +1,15 @@
 // What was learned from a page or a writing session, and what to do next.
 
 import { api } from "../api.js";
-import { h } from "../dom.js";
+import { deleteWithUndo, finishDeletes } from "../delete-word.js";
+import { h, replace } from "../dom.js";
 import { count, inkInLine, isUsable } from "../handwriting.js";
 import { link } from "../router.js";
-import { button, linkButton, list, pageHead, toast, toastError, whileBusy } from "../ui.js";
+import { SplitEditor } from "../split-editor.js";
+import { HOW_TO_CHECK } from "./check.js";
+import {
+  button, confirmDialog, linkButton, list, openDialog, pageHead, toast, toastError, whileBusy,
+} from "../ui.js";
 
 /** result: a LearnResult. onMore() goes back for more; onRemoved() follows a successful undo. */
 export function learnedPage(result, { what, onMore, onRemoved }) {
@@ -23,37 +28,102 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
       h("div", { class: "actions" }, button("Try again", { kind: "primary", onclick: onMore })));
   }
 
-  const next = hand.needs_review
-    ? linkButton(`Check ${count(hand.needs_review, "word")}`, link("hands", hand.id, "check"), { kind: "primary" })
-    : isUsable(hand) && linkButton("Write something", `${link("write")}?hand=${encodeURIComponent(hand.id)}`, { kind: "primary" });
-
-  const more = button(what === "page" ? "Add another page" : "Write more words", {
-    kind: next ? "plain" : "primary", onclick: onMore,
-  });
+  let toCheck = hand.needs_review;
+  const actions = h("div", { class: "actions sticky-actions" });
+  const showActions = () => {
+    const page = (kind) => isUsable(hand)
+      && linkButton("Make a page", `${link("write")}?hand=${encodeURIComponent(hand.id)}`, { kind });
+    const next = toCheck > 0
+      ? linkButton(`Check ${count(toCheck, "word")}`, link("hands", hand.id, "check"), { kind: "primary" })
+      : page("primary");
+    replace(actions, next,
+      button(what === "page" ? "Add another page" : "Write more words", { kind: next ? "plain" : "primary", onclick: onMore }),
+      toCheck > 0 && page("plain"));
+  };
+  showActions();
 
   const undo = button(what === "page" ? "Remove this page" : "Remove these words", {
     kind: "quiet",
-    onclick: () => whileBusy(undo, "Removing", async () => {
-      try {
-        for (const source of sources) await api.deleteSource(hand.id, source);
-        toast(`Removed ${count(added.length, "word")}.`);
-        await onRemoved();
-      } catch (error) {
-        toastError(error);
-      }
-    }),
+    onclick: async () => {
+      const sure = await confirmDialog({
+        title: what === "page" ? "Remove this page?" : "Remove these words?", danger: true, confirm: `Remove ${count(left, "word")}`,
+        text: "There is no way to get them back.",
+      });
+      if (!sure) return;
+      await whileBusy(undo, "Removing", async () => {
+        try {
+          await finishDeletes();
+          for (const source of sources) await api.deleteSource(hand.id, source);
+          toast(`Removed ${count(left, "word")}.`);
+          await onRemoved();
+        } catch (error) {
+          toastError(error);
+        }
+      });
+    },
   });
 
+  // A word can be learned with a piece missing or with a piece of its neighbor, which only a person can see.
+  let left = added.length;
+  const learnedWord = (word) => {
+    const item = h("li", {}, h("button", {
+      type: "button", class: "learned-word", "aria-label": word.text, onclick: () => openWord(word, item),
+    }, inkInLine(hand.id, word, 18, { alt: "" })));
+    return item;
+  };
+  function openWord(word, item) {
+    const change = (by) => {
+      left += by;
+      if (word.status === "review") toCheck += by;
+      showActions();
+      item.hidden = by < 0;
+      undo.hidden = !left;
+      title.textContent = `${count(left, "word")} learned`;
+    };
+    const remove = button("Delete this word", {
+      kind: "danger",
+      onclick: () => {
+        dialog.close();
+        change(-1);
+        deleteWithUndo(hand.id, word, () => change(1));
+      },
+    });
+    const save = button("Save the lines", {
+      kind: "primary",
+      hidden: true,
+      onclick: () => whileBusy(save, "Saving", async () => {
+        try {
+          const cuts = editor.cuts.map((c) => Number(c.toFixed(2)));
+          const saved = await api.saveWord(hand.id, word.id, { cuts });
+          if (word.status === "review") toCheck -= 1;
+          Object.assign(word, saved);
+          showActions();
+          dialog.close();
+          toast("Saved.");
+        } catch (error) {
+          toastError(error);
+        }
+      }),
+    });
+    const editor = new SplitEditor(hand.id, word, { onChange: () => { save.hidden = false; } });
+    const dialog = openDialog(word.text, [
+      h("p", {}, HOW_TO_CHECK),
+      h("div", { class: "check-stage" }, editor.el),
+    ], {
+      actions: [save, remove,
+        h("a", { class: "btn quiet", href: `${link("hands", hand.id, "check")}?word=${word.id}` }, "Change what it says")],
+    });
+  }
+
+  const title = h("span", {}, `${count(left, "word")} learned`);
   return h("div", {},
-    pageHead(`${count(added.length, "word")} learned`, { back }),
+    pageHead(title, { back }),
     review > 0 && h("p", { class: "lead" },
       `${review === 1 ? "One of them needs" : `${review} of them need`} checking before ${review === 1 ? "it is" : "they are"} used.`),
-    h("ul", { class: "ink-strip learned" }, added.slice(0, 60).map((w) => h("li", {}, inkInLine(hand.id, w, 18)))),
-    added.length > 60 && h("p", { class: "muted" }, `And ${added.length - 60} more.`),
+    h("p", {}, "If part of a word is cut off, or it has a piece of another word on it, choose that word to delete or correct it."),
+    h("ul", { class: "ink-strip learned" }, added.map(learnedWord)),
     skippedList(skipped),
-    h("div", { class: "actions" }, next, more,
-      next && hand.needs_review > 0 && isUsable(hand)
-        && linkButton("Write something", `${link("write")}?hand=${encodeURIComponent(hand.id)}`)),
+    actions,
     h("div", { class: "aside-action" }, undo));
 }
 
@@ -62,6 +132,6 @@ function skippedList(skipped) {
   const byReason = new Map();
   for (const { text, reason } of skipped) byReason.set(reason, [...(byReason.get(reason) || []), text]);
   return h("section", { class: "skipped" },
-    h("h2", {}, `${count(skipped.length, "word")} skipped`),
+    h("h2", {}, `${count(skipped.length, "word")} not learned`),
     list([...byReason].map(([reason, words]) => [h("strong", {}, words.join(", ")), h("br"), reason])));
 }

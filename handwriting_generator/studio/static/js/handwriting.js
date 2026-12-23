@@ -7,10 +7,15 @@ const LOWER = "abcdefghijklmnopqrstuvwxyz";
 const UPPER = LOWER.toUpperCase();
 const DIGITS = "0123456789";
 const COMMON = "aeiourtnshdl";
+/** Everything a handwriting can learn. */
 const CHARSET = new Set(`${LOWER}${UPPER}${DIGITS}.,!?'"-:;()&@#/$%`);
 
 /** Everyday typing that is written the same way by hand. */
 const SAME_BY_HAND = { "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-" };
+
+/** What the built-in style can draw. Anything else is left off the page. */
+const DRAWABLE = /[ -\u017e\u2013-\u2026\u20ac\u2122]/;
+export const canBeDrawn = (c) => DRAWABLE.test(c);
 
 /** Marks too small to make out on their own, or that screen readers skip. */
 const NAMES = {
@@ -62,30 +67,35 @@ export function inkInLine(handId, word, unit, props) {
 const STYLE = { print: "Print", cursive: "Cursive", mixed: "Print and cursive" };
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-/** "Cursive, right hand. 51 of 62 letters, 3 words to check." */
+/** "Cursive, right hand. 51 of 62 letters and numbers, 3 words to check." */
 export function facts(hand) {
   const how = [STYLE[hand.style], hand.side && `${hand.side} hand`].filter(Boolean).join(", ");
   const lead = how && `${how[0].toUpperCase()}${how.slice(1)}. `;
   if (!hand.words && !hand.needs_review) return `${lead}No writing yet.`;
-  const learned = `${hand.letters_learned} of ${hand.letters_total} letters`;
+  const learned = `${hand.letters_learned} of ${hand.letters_total} letters and numbers`;
   return `${lead}${learned}${hand.needs_review ? `, ${count(hand.needs_review, "word")} to check` : ""}.`;
 }
 
-/** "Joins 86% of its letters and leans 12 degrees to the right." */
+/** "This handwriting joins 86% of its letters and leans 12 degrees to the right." */
 export function traitsLine(traits) {
   const joined = Math.round(traits.joined * 100);
   const lean = Math.round(Math.abs(traits.slant_deg));
-  const joins = joined < 5 ? "Letters are written separately" : `Joins ${joined}% of its letters`;
+  const joins = joined < 5 ? "This handwriting keeps its letters apart" : `This handwriting joins ${joined}% of its letters`;
   const leans = lean < 2
     ? "stands upright" : `leans ${lean} degrees to the ${traits.slant_deg > 0 ? "right" : "left"}`;
-  return joined < 5 ? `${joins}. The writing ${leans}.` : `${joins} and ${leans}.`;
+  return `${joins} and ${leans}.`;
 }
 
 export function suggestName({ writer, side, style }, taken = []) {
   const what = { print: "print", cursive: "cursive" }[style] || "handwriting";
   const base = `${writer ? `${writer}'s` : "My"} ${side === "left" ? "left-hand " : ""}${what}`;
+  return freeName(base, taken);
+}
+
+/** `base`, or `base 2`, `base 3` and so on when that is taken. */
+export function freeName(base, taken) {
   let name = base;
-  for (let n = 2; taken.includes(name); n += 1) name = `${base} ${n}`;
+  for (let n = 2; taken.includes(name); n += 1) name = `${base.slice(0, 76)} ${n}`;
   return name;
 }
 
@@ -97,6 +107,20 @@ export function missingGroups(hand) {
     ["Lowercase", pick(LOWER)], ["Capitals", pick(UPPER)], ["Numbers", pick(DIGITS)],
     ["Punctuation", gaps.filter((c) => !(LOWER + UPPER + DIGITS).includes(c))],
   ].filter(([, letters]) => letters.length);
+}
+
+/** The shortest words of `text` that between them have every character the handwriting still lacks. */
+export function wordsToWrite(hand, text, most = 30) {
+  const plain = [...text].map((c) => SAME_BY_HAND[c] || c).join("");
+  const words = [...new Set(plain.split(/\s+/))]
+    .filter((word) => word && [...word].every((c) => CHARSET.has(c)))
+    .sort((a, b) => a.length - b.length);
+  const gaps = new Set(hand.missing);
+  return words.filter((word) => {
+    const useful = [...word].some((c) => gaps.has(c));
+    [...word].forEach((c) => gaps.delete(c));
+    return useful;
+  }).slice(0, most);
 }
 
 /** Characters in `text` that this handwriting has no example of, letters before punctuation. */

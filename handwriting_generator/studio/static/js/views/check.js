@@ -1,6 +1,7 @@
 // Go through words one by one: is this what it says, and are the letters split in the right places?
 
 import { api, urls } from "../api.js";
+import { deleteWithUndo, finishDeletes } from "../delete-word.js";
 import { clamp, h, replace } from "../dom.js";
 import { charName, count, isUsable } from "../handwriting.js";
 import { link } from "../router.js";
@@ -8,8 +9,11 @@ import { SplitEditor } from "../split-editor.js";
 import { announce, button, field, linkButton, pageHead, toast, whileBusy } from "../ui.js";
 
 const PAGE = 200;
-const UNDO_MS = 8000;
 const DOUBLE_TAP_MS = 300;
+const USE = "Use this word";
+export const HOW_TO_CHECK = "Each line must pass between two letters. Drag the dot under a line to move it. "
+  + "If a letter is cut off, or there is a piece of another word, delete the word.";
+const USUAL = "Check where the letters split."; // why nearly every word is here, and what the help already says
 
 /** All of them at once: confirming a word takes it off the server's list, which would shift later pages. */
 async function everyWord(id, filter) {
@@ -21,15 +25,15 @@ async function everyWord(id, filter) {
   }
 }
 
-/** Words still to check, or every word with a certain letter when one is asked for. */
+/** Words still to check, or every word with a certain letter when one is asked for, or one word by itself. */
 export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   const hand = await api.hand(id);
-  const filter = letter ? { letter } : { status: "review" };
-  const words = await everyWord(id, filter);
+  const one = startAt && !letter;
+  const filter = letter ? { letter } : one ? {} : { status: "review" };
+  const words = (await everyWord(id, filter)).filter((w) => !one || w.id === startAt);
   let position = Math.max(0, words.findIndex((w) => w.id === startAt));
   let editor = null;
   let shownAt = 0;
-  const deleting = new Map(); // word id -> timer, so a delete can be taken back
 
   const back = { label: hand.name, href: link("hands", id) };
   const progress = h("p", { class: "check-progress muted" });
@@ -39,16 +43,16 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     type: "text", maxlength: 40, autocomplete: "off", autocapitalize: "off", spellcheck: "false",
     oninput: () => { retype(); },
     onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirm(); } },
-    onchange: () => splitAgain(),
   });
   const text = field("This says", input);
-  const good = button("Looks right", { kind: "primary", onclick: () => confirm() });
-  const remove = button("Delete", { onclick: () => removeWord() });
+  const good = button(USE, { kind: "primary", onclick: () => confirm() });
+  const remove = button("Delete word", { onclick: () => removeWord() });
   const previous = button("Previous", { onclick: () => show(position - 1) });
   const skip = button("Skip", { onclick: () => show(position + 1) });
 
   const working = h("div", { class: "check" },
-    h("div", { class: "check-head" }, progress, h("div", { class: "actions" }, previous, skip)),
+    !one && h("div", { class: "check-head" }, progress, h("div", { class: "actions" }, previous, skip)),
+    h("p", { class: "check-help" }, HOW_TO_CHECK),
     reason, stage, text,
     h("div", { class: "actions sticky-actions" }, good, remove));
   const el = h("div", { class: "page" },
@@ -71,9 +75,10 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
 
   function open(word) {
     shownAt = Date.now();
-    reason.textContent = word.status === "review" ? word.reason || "Check where the letters split." : "";
+    reason.textContent = word.status === "review" && word.reason !== USUAL ? word.reason : "";
     input.value = word.text;
     text.showError("");
+    replace(good, USE);
     editor = new SplitEditor(id, word);
     stage.replaceChildren(editor.el);
   }
@@ -84,10 +89,15 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
 
   function retype() {
     text.showError("");
-    if ([...typed()].length === editor.letters.length) editor.relabel(typed());
+    const fits = [...typed()].length === editor.letters.length;
+    if (fits) editor.relabel(typed());
+    replace(good, fits || !typed() ? USE : "Find its letters again");
   }
 
-  /** A different number of letters needs new splits, which the server works out. */
+  /**
+   * A different number of letters needs new splits, which the server works out. That also saves the word as
+   * checked, so it only ever happens from the button, never by leaving the field.
+   */
   async function splitAgain() {
     const word = words[position];
     const now = typed();
@@ -102,7 +112,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
       words[words.indexOf(word)] = updated;
       if (words[position] === updated) {
         open(updated);
-        reason.textContent = "The letters were split again. Check the lines.";
+        reason.textContent = "The lines have moved. Check them.";
       }
       return true;
     } catch (error) {
@@ -145,57 +155,31 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   function removeWord() {
     const at = position;
     const [word] = words.splice(at, 1);
-    const timer = setTimeout(() => reallyDelete(word), UNDO_MS);
-    deleting.set(word.id, { word, timer });
     show(at);
-    toast(`Deleted \u201c${word.text}\u201d.`, {
-      action: {
-        label: "Undo",
-        run: () => {
-          clearTimeout(timer);
-          deleting.delete(word.id);
-          words.splice(at, 0, word);
-          show(at);
-        },
-      },
+    deleteWithUndo(id, word, () => {
+      words.splice(at, 0, word);
+      show(at);
     });
-  }
-
-  async function reallyDelete(word) {
-    deleting.delete(word.id);
-    try {
-      await api.deleteWord(id, word.id);
-    } catch (error) {
-      if (error.code !== "not_found") toast(`\u201c${word.text}\u201d wasn\u2019t deleted. ${error.message}`, { stay: true });
-    }
-  }
-
-  function flushDeletes() {
-    for (const { word, timer } of deleting.values()) {
-      clearTimeout(timer);
-      reallyDelete(word);
-    }
   }
 
   async function finished() {
     const left = words.filter((w) => w.status === "review").length;
     const lead = !words.length
-      ? "There is nothing to check."
-      : left ? `${count(left, "word")} skipped. They won\u2019t be used until they are checked.` : "Every word has been looked at.";
+      ? one ? "The word was deleted." : "There is nothing to check."
+      : left ? `${count(left, "word")} skipped. They won\u2019t be used until they are checked.` : one ? "The word was saved." : "There is nothing left to check.";
     replace(el, pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }),
       h("p", { class: "lead" }, lead),
       h("div", { class: "actions" },
         left ? button("Go back to them", { kind: "primary", onclick: () => show(words.findIndex((w) => w.status === "review")) })
-          : isUsable(hand) && linkButton("Write something", `${link("write")}?hand=${encodeURIComponent(id)}`, { kind: "primary" }),
+          : isUsable(hand) && linkButton("Make a page", `${link("write")}?hand=${encodeURIComponent(id)}`, { kind: "primary" }),
         linkButton(`Back to ${hand.name}`, link("hands", id))));
     el.querySelector("h1").focus();
   }
 
-  addEventListener("pagehide", flushDeletes);
   show(clamp(position, 0, words.length));
   return {
     title: "Check words",
     el,
-    leave: () => { removeEventListener("pagehide", flushDeletes); flushDeletes(); },
+    leave: () => { finishDeletes(); },
   };
 }

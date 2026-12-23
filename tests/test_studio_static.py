@@ -56,6 +56,13 @@ def test_every_script_is_used():
     assert seen == set(SCRIPTS)
 
 
+def test_a_slow_connection_fetches_every_script_at_once():
+    """Found one import at a time, each layer of scripts costs another round trip before anything appears."""
+    asked = re.findall(r'<link rel="modulepreload" href="([^"]+)">', INDEX)
+    assert sorted(asked) == sorted(name_of(s) for s in SCRIPTS if s.name != "main.js")
+    assert "Loading" in re.search(r"<main.*?</main>", INDEX).group(), "something must be on the screen before they arrive"
+
+
 def test_the_page_has_nothing_inline():
     assert not re.search(r"<style|\sstyle=|\son\w+=|javascript:", INDEX)
     assert all("src=" in tag for tag in re.findall(r"<script[^>]*>", INDEX))

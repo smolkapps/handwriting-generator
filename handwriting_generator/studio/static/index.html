@@ -18,12 +18,40 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/screens.css">
+  <!-- Every file main.js leads to, so a slow connection fetches them together instead of one layer at a time. -->
+  <link rel="modulepreload" href="js/api.js">
+  <link rel="modulepreload" href="js/cropper.js">
+  <link rel="modulepreload" href="js/delete-word.js">
+  <link rel="modulepreload" href="js/dom.js">
+  <link rel="modulepreload" href="js/handwriting.js">
+  <link rel="modulepreload" href="js/ink-canvas.js">
+  <link rel="modulepreload" href="js/kept.js">
+  <link rel="modulepreload" href="js/mark.js">
+  <link rel="modulepreload" href="js/page-preview.js">
+  <link rel="modulepreload" href="js/router.js">
+  <link rel="modulepreload" href="js/save-file.js">
+  <link rel="modulepreload" href="js/session.js">
+  <link rel="modulepreload" href="js/split-editor.js">
+  <link rel="modulepreload" href="js/stroke-queue.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/views/account.js">
+  <link rel="modulepreload" href="js/views/add-photo.js">
+  <link rel="modulepreload" href="js/views/add-screen.js">
+  <link rel="modulepreload" href="js/views/add.js">
+  <link rel="modulepreload" href="js/views/check.js">
+  <link rel="modulepreload" href="js/views/hand.js">
+  <link rel="modulepreload" href="js/views/hands.js">
+  <link rel="modulepreload" href="js/views/learned.js">
+  <link rel="modulepreload" href="js/views/new-hand.js">
+  <link rel="modulepreload" href="js/views/phone-link.js">
+  <link rel="modulepreload" href="js/views/sign-in.js">
+  <link rel="modulepreload" href="js/views/write.js">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header id="header"></header>
-  <main id="main"></main>
+  <main id="main"><div class="page"><p class="loading muted">Loading</p></div></main>
   <noscript><p class="page">Handwriting needs JavaScript. Turn it on for this site and reload.</p></noscript>
 </body>
 </html>

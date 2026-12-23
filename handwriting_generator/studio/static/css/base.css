@@ -143,6 +143,12 @@ h1:focus, h2:focus { outline: none; }
 .aside-action { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line); }
 .aside-action p { margin-bottom: 10px; }
 
+/* -- what is kept -- */
+
+.kept { max-width: 560px; margin-top: 28px; }
+.kept summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.kept .plain-list { margin: 4px 0 0; }
+
 /* -- fields -- */
 
 .form { display: grid; gap: 24px; }

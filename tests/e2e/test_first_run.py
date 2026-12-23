@@ -30,7 +30,7 @@ def test_first_run_ends_with_a_page_in_your_own_writing(open_page, empty_studio,
 
     # Touch devices start on the canvas; a mouse starts with paper.
     if size == "laptop":
-        expect(page.get_by_role("heading", name="Copy this onto paper")).to_be_visible()
+        expect(page.get_by_role("heading", name="Write this on paper by hand")).to_be_visible()
         page.get_by_role("link", name="On this screen").click()
     word = page.locator(".prompt-word")
     done = []
@@ -45,8 +45,9 @@ def test_first_run_ends_with_a_page_in_your_own_writing(open_page, empty_studio,
         done.append(text)
         if len(done) == 4:
             shot(page, "writing")
-        if len(done) >= 10 and page.get_by_text("There is enough here to write with").is_visible():
+        if len(done) >= 10:
             break
+    expect(page.get_by_text("10 words learned. About 20 is enough to start.")).to_be_visible(timeout=30000)
     no_sideways_scroll(page)
     page.get_by_role("button", name="Done").click()
     expect(page.get_by_role("heading", name=re.compile(r"\d+ words? learned"))).to_be_visible(timeout=60000)

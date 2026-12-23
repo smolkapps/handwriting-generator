@@ -11,6 +11,22 @@ export async function loadSession() {
 
 export const inAccountsMode = () => session.me?.mode === "accounts";
 
+const DELETED = "handwriting:deleted";
+
+/** An open tab still holds the text of a deleted account, and would write it back into this browser. */
+export function tellOtherTabsDeleted(accountId) {
+  try {
+    localStorage.setItem(DELETED, accountId);
+    localStorage.removeItem(DELETED);
+  } catch { /* then nothing was stored here either */ }
+}
+
+export function onDeletedElsewhere(handler) {
+  addEventListener("storage", (e) => {
+    if (e.key === DELETED && e.newValue && e.newValue === session.me?.account?.id) handler();
+  });
+}
+
 /** Values kept in this browser, separate for each account that uses it. */
 export const device = {
   key: (name) => `handwriting:${session.me?.account?.id || "local"}:${name}`,

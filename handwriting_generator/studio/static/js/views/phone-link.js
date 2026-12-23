@@ -23,7 +23,8 @@ function openPhoneLink(handId, to) {
   });
   if (!session.me.features.phone_link && !inAccountsMode()) {
     replace(body,
-      h("p", {}, "Other devices can\u2019t connect yet. Stop the studio and start it again with this command, then come back here."),
+      to !== "screen" && h("p", {}, "Take the photo with your phone and send it to this computer, by email for example. Then choose it here."),
+      h("p", {}, `${to === "screen" ? "" : "Or connect the phone directly. "}Whoever started this app has to stop it and start it again with this command:`),
       h("p", {}, h("code", {}, "handwrite studio --lan")));
     return;
   }
@@ -47,7 +48,7 @@ function openPhoneLink(handId, to) {
           ? "Point its camera at this code."
           : "Point its camera at this code. Both devices need to be on the same network."),
         h("img", { class: "qr", alt: "Code that opens this page on another device", src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(picture)}` }),
-        h("p", { class: "muted" }, "Or open this address there. It works once."),
+        h("p", { class: "muted" }, `Or open this address there. ${inAccountsMode() ? "It signs that device in to your account. " : ""}It works once, within ${Math.round(seconds / 60)} minutes.`),
         h("p", {}, h("code", {}, url)),
         arrived);
       expiry = setTimeout(() => replace(body,

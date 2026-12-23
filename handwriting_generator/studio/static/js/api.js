@@ -16,7 +16,7 @@ export class ApiError extends Error {
 
 export const isAbort = (error) => error?.name === "AbortError";
 
-const OFFLINE = "Can't reach the studio. Check your connection and try again.";
+const OFFLINE = "Can't connect. Check your internet connection and try again.";
 const SLOW = "That took too long. Try again.";
 const BROKEN = "Something went wrong. Try again.";
 

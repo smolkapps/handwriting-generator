@@ -1,10 +1,11 @@
 // Create a handwriting: whose it is, which hand, which style.
 
 import { api } from "../api.js";
-import { suggestName } from "../handwriting.js";
+import { freeName, suggestName } from "../handwriting.js";
 import { h } from "../dom.js";
 import { go, link } from "../router.js";
-import { button, choices, field, filePicker, pageHead, toastError, whileBusy } from "../ui.js";
+import { keptDetails } from "../kept.js";
+import { button, choices, field, filePicker, pageHead, toast, toastError, whileBusy } from "../ui.js";
 
 export async function newHandView() {
   const hands = await api.hands();
@@ -51,13 +52,14 @@ export function newHandPage(hands) {
       name.showError("");
       if (!answers.mine && !answers.writer.trim()) return writer.showError("Enter their name.");
       if (!nameInput.value.trim()) return name.showError("Enter a name.");
+      if (taken.includes(nameInput.value.trim())) return name.showError("You already have a handwriting with this name. Choose another name.");
       return whileBusy(submit, "Creating", async () => {
         try {
           const hand = await api.createHand({
             name: nameInput.value, writer: answers.mine ? "" : answers.writer.trim(),
             side: answers.side, style: answers.style,
           });
-          go(link("hands", hand.id, "add"));
+          if (form.isConnected) go(link("hands", hand.id, "add"));
         } catch (error) {
           name.showError(error.message);
         }
@@ -67,8 +69,8 @@ export function newHandPage(hands) {
   choices("Whose handwriting is it?", [[true, "Mine"], [false, "Someone else\u2019s"]], true, answer("mine")),
   writer,
   choices("Which hand do they write with?", [["right", "Right"], ["left", "Left"]], "right", answer("side")),
-  choices("How is it written?", [
-    ["print", "Print"], ["cursive", "Cursive"], ["mixed", "A mix"], ["", "Not sure"],
+  choices("Are the letters joined?", [
+    ["print", "No (print)"], ["cursive", "Yes (cursive)"], ["mixed", "Some are"], ["", "Not sure"],
   ], null, answer("style")),
   name,
   h("div", { class: "actions" }, submit));
@@ -87,25 +89,33 @@ export function newHandPage(hands) {
     el: h("div", { class: "page narrow" },
       pageHead("New handwriting", { back: !first && { label: "Handwritings", href: link("hands") } }),
       first && h("p", { class: "lead" },
-        "Write some words so your letters can be learned. After that, anything you type can be put on a page in your handwriting."),
+        "First, write some words by hand, so this app can learn your letters. Then type anything, and it makes a page in your handwriting."),
       form,
+      keptDetails(),
       h("div", { class: "aside-action" },
-        h("p", { class: "muted" }, "Already exported one from here?"),
-        importPicker())),
+        h("p", { class: "muted" }, "If you saved a handwriting with Export, you can bring it back."),
+        importPicker(taken))),
   };
 }
 
-export function importPicker(kind = "plain") {
-  return filePicker("Import a file", {
+/** `taken` are the names in use, so a second copy can be told from the first. */
+export function importPicker(taken) {
+  const picker = filePicker("Import a file", {
     accept: ".zip,application/zip",
-    kind,
+    kind: "plain",
     onpick: async (file) => {
       try {
         const hand = await api.importHand(file);
-        go(link("hands", hand.id));
+        const name = freeName(hand.name, taken);
+        if (name !== hand.name) {
+          await api.updateHand(hand.id, { name });
+          toast(`You already have \u201c${hand.name}\u201d, so this copy is called \u201c${name}\u201d.`);
+        }
+        if (picker.isConnected) go(link("hands", hand.id));
       } catch (error) {
         toastError(error);
       }
     },
   });
+  return picker;
 }

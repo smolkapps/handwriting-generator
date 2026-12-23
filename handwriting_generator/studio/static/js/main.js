@@ -1,12 +1,13 @@
 // Start up, the frame around every screen, and moving between screens.
 
 import { ApiError, api, isAbort, onSignedOut } from "./api.js";
+import { finishDeletes } from "./delete-word.js";
 import { h, replace, svg } from "./dom.js";
 import { isUsable } from "./handwriting.js";
 import { currentRoute, go, link, match, route } from "./router.js";
-import { inAccountsMode, loadSession, session } from "./session.js";
+import { inAccountsMode, loadSession, onDeletedElsewhere, session } from "./session.js";
 import { forgetQueues } from "./stroke-queue.js";
-import { linkButton, loading, pageHead, problem } from "./ui.js";
+import { announce, clearWaitingToast, linkButton, loading, pageHead, problem } from "./ui.js";
 import { accountView } from "./views/account.js";
 import { addView } from "./views/add.js";
 import { checkView } from "./views/check.js";
@@ -59,6 +60,8 @@ function drawHeader() {
 
 async function render({ first = false } = {}) {
   visit += 1;
+  closeDialogs(); // they were about the last screen, and Back must not leave one behind
+  clearWaitingToast();
   const mine = visit;
   const found = match();
   if (!session.me?.account && !PUBLIC.has(found?.view)) {
@@ -77,6 +80,7 @@ async function render({ first = false } = {}) {
 
   let next;
   try {
+    await finishDeletes(); // so the next screen doesn't still count them
     next = found ? await found.view(found.params, found.query) : missingPage();
   } catch (error) {
     if (isAbort(error)) return;
@@ -94,6 +98,7 @@ async function render({ first = false } = {}) {
     return;
   }
   leave();
+  announce(""); // what the last screen said no longer applies
   open = next;
   replace(main, next.el);
   document.title = next.title === APP ? APP : `${next.title} \u00b7 ${APP}`;
@@ -101,6 +106,8 @@ async function render({ first = false } = {}) {
   if (!first) main.querySelector("h1")?.focus({ preventScroll: true });
   next.mounted?.();
 }
+
+const closeDialogs = () => document.querySelectorAll("dialog[open]").forEach((d) => d.close());
 
 function leave() {
   open?.leave?.();
@@ -115,12 +122,15 @@ const missingPage = () => ({
 
 function errorPage(error) {
   const gone = error.code === "not_found";
+  const retry = () => render();
+  if (error.code === "offline") addEventListener("online", retry, { once: true });
   const shown = error instanceof ApiError ? error : new Error("Something went wrong on this page.");
   return {
     title: gone ? "Not found" : "Problem",
+    leave: () => removeEventListener("online", retry),
     el: h("div", { class: "page narrow" },
       pageHead(gone ? "Not found" : "This page couldn\u2019t open"),
-      problem(shown, gone ? null : () => render()),
+      problem(shown, gone ? null : retry),
       gone && h("div", { class: "actions" }, linkButton("Go to handwritings", link("hands"), { kind: "primary" }))),
   };
 }
@@ -160,7 +170,7 @@ function signIn({ again }) {
     },
   });
   gate = { el: h("div", { class: "gate" }, form), finished };
-  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  closeDialogs();
   main.hidden = true;
   header.inert = again;
   main.after(gate.el);
@@ -170,6 +180,10 @@ function signIn({ again }) {
 }
 
 onSignedOut(() => signIn({ again: true }));
+onDeletedElsewhere(() => {
+  history.replaceState(null, "", "#/");
+  location.reload(); // forgets everything this tab was holding
+});
 
 // -- start ---------------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@ import { api, isAbort } from "./api.js";
 import { device } from "./session.js";
 
 const BATCH = 8;
-const RETRY_MS = [3000, 8000, 20000, 45000];
+const RETRY_MS = [3000, 8000, 15000];
 const queues = new Map();
 
 /** The queue for a handwriting outlives the screen, so leaving doesn't interrupt saving. */

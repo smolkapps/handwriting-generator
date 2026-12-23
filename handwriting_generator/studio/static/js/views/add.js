@@ -13,10 +13,12 @@ const WAYS = [["screen", "On this screen"], ["paper", "On paper"], ["existing", 
 /** Fingers and pencils write well on glass; a mouse doesn't, so start those people on paper. */
 const usualWay = () => (matchMedia("(pointer: coarse)").matches ? "screen" : "paper");
 
-export async function addView({ id, way }) {
+export async function addView({ id, way }, { words = "" } = {}) {
   if (!WAYS.some(([key]) => key === way)) {
-    return { redirect: link("hands", id, "add", usualWay()) };
+    const { writer } = await api.hand(id); // someone else is more likely to have left a letter than to be here
+    return { redirect: link("hands", id, "add", writer ? "existing" : usualWay()) };
   }
+  let wanted = words.split(" ").filter(Boolean);
   const el = h("div", { class: "page add-page" });
   let part;
 
@@ -30,7 +32,8 @@ export async function addView({ id, way }) {
     scrollTo(0, 0);
   };
   const start = async () => {
-    const context = { hand: await api.hand(id), way, showResult };
+    const context = { hand: await api.hand(id), way, wanted, showResult };
+    wanted = []; // asked for once
     part = way === "screen" ? await screenWriting(context) : await photoWriting(context);
     const { hand } = context;
     replace(el,
