@@ -119,17 +119,18 @@ class Scribe:
                     self._gaps[pair].append(join[0])
                     self._gaps[""].append(join[0])
         self._by_char = {c: np.array(v) for c, v in by_char.items()}
-        self._odd = np.zeros(n)
-        for ids in self._by_char.values():
-            self._odd[ids] = _oddness([self._shape(s) for s in ids])
         # How far this person reaches above and below the line, which decides how much
         # room their lines need.
         self.tall = self._reach("bdhkl" + _CAPITALS, 1, 1.75)
         self.deep = -self._reach("gjpqy", 2, -1.0)
         self.room = 0.95 * (self.tall + self.deep)
-        # Anything far beyond that reach has a stroke of the next line's stuck to it.
-        span = np.array([(self._shape(s) or [0.0] * 3)[1:3] for s in range(n)]).reshape(n, 2)
-        self._odd += 3.0 * ((span[:, 0] > 1.4 * self.tall) | (-span[:, 1] > 2.3 * self.deep))
+        # Anything far beyond that has a stroke of the next line's stuck to it, so it
+        # is avoided and has no say in what's usual for its letter.
+        shapes = [self._shape(s) for s in range(n)]
+        stuck = np.array([bool(v) and (v[1] > 1.4 * self.tall or -v[2] > 2.3 * self.deep) for v in shapes], bool)
+        self._odd = 3.0 * stuck
+        for ids in self._by_char.values():
+            self._odd[ids] += _oddness([[] if stuck[s] else shapes[s] for s in ids])
         self._met = dict(met)
         self._tired = np.zeros(n)
         self.pen = float(np.median([w.pen for w in self.words])) if self.words else 0.13
