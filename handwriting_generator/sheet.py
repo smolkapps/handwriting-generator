@@ -117,6 +117,8 @@ def _square_up(gray: np.ndarray) -> Optional[np.ndarray]:
         bh, bw = box[0].stop - box[0].start, box[1].stop - box[1].start
         if not (0.008 * min(small.shape) < bw < 0.06 * max(small.shape) and 0.5 < bw / bh < 2.0):
             continue
+        if box[0].start == 0 or box[1].start == 0 or box[0].stop == dark.shape[0] or box[1].stop == dark.shape[1]:
+            continue  # the table showing past a corner of the page
         area = int((labels[box] == i).sum())
         if area > 0.72 * bw * bh:
             cy, cx = ndi.center_of_mass(labels[box] == i)
