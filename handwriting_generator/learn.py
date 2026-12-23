@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .align import Match, View, align, fit_view, look, read_line
-from .errors import HandwritingError
+from .errors import HandwritingError, UnreadableImage
 from .hand import MAX_WORD_LETTERS, Hand, NewWord, Word
 from .ink import Line, body_guesses, comfortable_size, find_lines, ink_from_photo, lean, pen_width
 from .letters import ROWS, UNIT, LetterModel, Reading, model
@@ -42,11 +42,9 @@ def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn:
     words = clean_text(text).split()
     if not words:
         raise HandwritingError("Type what the page says so each letter can be matched.")
-    page = ink_from_photo(comfortable_size(np.asarray(open_photo(image, crop=crop, turn=turn))))
-    lines = find_lines(page)
-    if not lines:
-        raise HandwritingError("No lines of writing were found in that photo.")
-    found, missed = _read_page(model(), lines, words, _usual_lean(hand))
+    page = _right_way_up(
+        np.asarray(open_photo(image, crop=crop, turn=turn)), _usual_lean(hand), sum(map(len, words)))
+    found, missed = _read_page(model(), page, words)
     report = LearnReport(skipped=[{"text": w, "reason": "It couldn't be found on the page."} for w in missed])
     if not found:
         raise HandwritingError(
@@ -58,7 +56,7 @@ def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn:
 
 def read_known_lines(hand: Hand, lines: List[Line], texts: Sequence[str]) -> Tuple[List[NewWord], List[str]]:
     """Words from lines whose text and place are both known, as on a printed sheet."""
-    return _read_page(model(), lines, " ".join(texts).split(), _usual_lean(hand))
+    return _read_page(model(), _size_up(model(), lines, _usual_lean(hand)), " ".join(texts).split())
 
 
 def learn_strokes(
@@ -158,27 +156,82 @@ def clean_text(text: str) -> str:
 # -- pages ------------------------------------------------------------------------
 
 
-def _read_page(
-    m: LetterModel, lines: List[Line], words: List[str], usual: Optional[float],
-) -> Tuple[List[NewWord], List[str]]:
-    """Match a page's text to its lines, wherever the writer broke them."""
+@dataclass
+class _Page:
+    """Lines of writing and what could be told about them without knowing the words."""
+
+    lines: List[Line]
+    leans: np.ndarray
+    fits: Dict[int, Tuple[View, Reading, float]]  # the fullest lines, already looked at
+    x_height: float
+    doubt: float  # how unlike letters those lines are: 0.5 to 1.4 for real writing
+
+
+def _right_way_up(gray: np.ndarray, usual: Optional[float], letters: int) -> _Page:
+    """Find the page's lines, turning it if need be.
+
+    Phones often get this wrong when the paper lies on a table. Sideways, most of
+    the ink falls into no line, or all of it into one with no room for so many
+    ``letters``. Upside down, the lines look less like writing than they would flipped.
+    """
+    spare, problem = None, HandwritingError("No lines of writing were found in that photo.")
+    for turns in (0, 1):
+        try:
+            ink = ink_from_photo(comfortable_size(np.rot90(gray, turns)))
+        except UnreadableImage as exc:
+            problem = exc
+            continue
+        lines = find_lines(ink)
+        if sum(float(ln.alpha.sum()) for ln in lines) < 0.5 * float(ink.sum()):
+            continue
+        page = _size_up(model(), lines, usual)
+        if letters >= 15 and _reads_better_flipped(page):
+            ink = ink_from_photo(comfortable_size(np.rot90(gray, turns + 2)))
+            page = _size_up(model(), find_lines(ink), usual)
+        if sum(ln.alpha.shape[1] for ln in page.lines) > 0.4 * letters * page.x_height:
+            return page
+        spare = spare or page
+    if spare is None:
+        raise problem
+    return spare
+
+
+def _reads_better_flipped(page: _Page) -> bool:
+    flipped = [page.lines[i].alpha[::-1, ::-1] for i in page.fits]
+    doubts = [fit_view(model(), ink, lean(ink), body_guesses(ink)[:4])[2] for ink in flipped]
+    return float(np.median(doubts)) < 0.85 * page.doubt
+
+
+def _size_up(m: LetterModel, lines: List[Line], usual: Optional[float]) -> _Page:
+    """Measure the lean and size of a page's writing from its fullest lines."""
     leans = np.array([lean(ln.alpha) for ln in lines])
     ink = np.array([ln.alpha.sum() for ln in lines])
     order = np.argsort(leans)
     middle = float(leans[order][np.searchsorted(np.cumsum(ink[order]), ink.sum() / 2)])
     middle = _settle_lean(middle, usual, 60)
     leans = np.clip(leans, middle - 0.12, middle + 0.12)
-    # One person writes one size on one page. Two full lines that agree settle it;
-    # the other lines then only need their baseline found.
-    fits, typical, fair = _page_size(m, lines, leans, np.argsort(-ink))
-    for i, ln in enumerate(lines):
+    fits: Dict[int, Tuple[View, Reading, float]] = {}
+    for i in np.argsort(-ink)[:4]:
+        fits[int(i)] = fit_view(m, lines[i].alpha, leans[i], body_guesses(lines[i].alpha))
+        sizes = [v.x_height for v, _, _ in fits.values()]
+        # One person writes one size on one page. Two full lines that agree settle it.
+        if len(sizes) == 2 and max(sizes) < 1.15 * min(sizes):
+            break
+    doubt = float(np.median([cost for _, _, cost in fits.values()]))
+    return _Page(lines, leans, fits, float(np.median(sizes)), doubt)
+
+
+def _read_page(m: LetterModel, page: _Page, words: List[str]) -> Tuple[List[NewWord], List[str]]:
+    """Match a page's text to its lines, wherever the writer broke them."""
+    lines, leans, fits, typical = page.lines, page.leans, dict(page.fits), page.x_height
+    for i, ln in enumerate(lines):  # the other lines only need their baseline found
         if i in fits and 0.8 < fits[i][0].x_height / typical < 1.25:
             continue
         bases: List[float] = []
         for base, _ in body_guesses(ln.alpha):
             if all(abs(base - b) > 0.15 * typical for b in bases):
                 bases.append(base)
-        fits[i] = fit_view(m, ln.alpha, leans[i], [(b, typical) for b in bases[:4]], enough=fair)
+        fits[i] = fit_view(m, ln.alpha, leans[i], [(b, typical) for b in bases[:4]], enough=1.1 * page.doubt)
     where = _fill_in(_spread_words([fits[i][:2] for i in range(len(lines))], words))
     mine = {i: [k for k, at in enumerate(where) if at == i] for i in range(len(lines))}
     read = {}
@@ -210,17 +263,6 @@ def _read_page(
         made += [w for _, w in new]
         seen |= {mine[i][k] for k, _ in new}
     return made, [w for k, w in enumerate(words) if k not in seen]
-
-
-def _page_size(m: LetterModel, lines: List[Line], leans: np.ndarray, fullest: np.ndarray):
-    """``(readings so far, usual x-height, cost of a fair reading)`` for a page."""
-    fits: Dict[int, Tuple[View, Reading, float]] = {}
-    for i in fullest[:4]:
-        fits[int(i)] = fit_view(m, lines[i].alpha, leans[i], body_guesses(lines[i].alpha))
-        sizes = [v.x_height for v, _, _ in fits.values()]
-        if len(sizes) == 2 and max(sizes) < 1.15 * min(sizes):
-            break
-    return fits, float(np.median(sizes)), 1.1 * float(np.median([cost for _, _, cost in fits.values()]))
 
 
 def _spread_words(lines: Sequence[Tuple[View, Reading]], words: List[str]) -> List[Optional[int]]:

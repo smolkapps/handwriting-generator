@@ -41,6 +41,16 @@ def test_the_text_may_run_on_past_the_page(hand, first, last):
     assert [w.text for w in report.added] == " ".join(LETTER[first:last]).split()
 
 
+@pytest.mark.parametrize("style", ["cursive", "print"])
+@pytest.mark.parametrize("turn", [90, 180, 270])
+def test_a_page_photographed_the_wrong_way_up_is_turned(hand, turn, style):
+    """A phone held over a table guesses which way is up. Upside-down pages were learned as scraps."""
+    photo = pens.saved(pens.page(LETTER, style, x_height=24).rotate(turn, expand=True))
+    report = learn_photo(hand, photo, " ".join(LETTER))
+    assert sum(w.status == "ok" for w in report.added) >= 0.9 * len(" ".join(LETTER).split())
+    assert abs(float(np.median([w.slant for w in report.added]))) < 0.7
+
+
 def test_a_tail_that_touches_the_next_line_goes_back_to_its_own():
     """Close lines tangle. The end of a "y" was cut off and filed with the "t" it touched."""
     x_height, pitch = 30.0, 100.0

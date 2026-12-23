@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 from .errors import HandwritingError, ReaderBusy, UnreadableImage
 
 MAX_PIXELS = 60_000_000
+_TOO_LARGE = "That photo has too many pixels to open. Use the camera's normal setting, or a smaller copy."
 MAX_SIDE = 4200
 _FORMATS = ("JPEG", "PNG", "WEBP", "TIFF", "BMP", "GIF", "HEIF")
 _PDF_PAGES = 10
@@ -139,7 +140,7 @@ def _in_reading_order(found: List[Tuple[float, float, float, str]]) -> str:
     lines: List[List[Tuple[float, float, float, str]]] = []
     for item in sorted(found):
         last = lines[-1] if lines else None
-        if last and item[0] - sum(i[0] for i in last) / len(last) < 0.45 * max(item[2], last[-1][2]):
+        if last and item[0] - sum(i[0] for i in last) / len(last) < 0.3 * max(item[2], last[-1][2]):
             last.append(item)
         else:
             lines.append([item])
@@ -150,7 +151,7 @@ def _open_image(data: bytes) -> Image.Image:
     try:
         with Image.open(io.BytesIO(data), formats=_FORMATS) as im:
             if im.width * im.height > MAX_PIXELS:
-                raise UnreadableImage("That photo is too large. Use one under 60 megapixels.")
+                raise UnreadableImage(_TOO_LARGE)
             if im.format in ("JPEG", "MPO"):  # iPhones write MPO, a JPEG with extras
                 im.draft("L", (MAX_SIDE, MAX_SIDE))  # decode big JPEGs at reduced size
             im.load()
@@ -163,7 +164,7 @@ def _open_image(data: bytes) -> Image.Image:
     except UnreadableImage:
         raise
     except Image.DecompressionBombError as exc:
-        raise UnreadableImage("That photo is too large. Use one under 60 megapixels.") from exc
+        raise UnreadableImage(_TOO_LARGE) from exc
     except Exception as exc:  # decoders raise many types on malformed input
         raise UnreadableImage(
             "That file couldn't be opened as a photo. Use a JPEG, PNG, HEIC or PDF."

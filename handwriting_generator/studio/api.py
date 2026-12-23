@@ -465,17 +465,17 @@ _REQUIRED: Any = object()
 
 
 def _text(source: Any, name: str, longest: int, default: Any = _REQUIRED) -> Any:
-    value = source.get(name)
+    value, called = source.get(name), f"The {name.replace('_', ' ')}"
     if value is None:
         if default is _REQUIRED:
-            raise HandwritingError(f"{name} is missing.")
+            raise HandwritingError(f"{called} is missing.")
         return default
     if not isinstance(value, str):
-        raise HandwritingError(f"{name} must be text.")
+        raise HandwritingError(f"{called} must be text.")
     if len(value) > longest:
-        raise HandwritingError(f"{name} can be at most {longest:,} characters.")
+        raise HandwritingError(f"{called} can be at most {longest:,} characters.")
     if any("\ud800" <= c <= "\udfff" for c in value):  # half an emoji, which can't be stored
-        raise HandwritingError(f"{name} contains a broken character.")
+        raise HandwritingError(f"{called} contains a broken character.")
     return value
 
 

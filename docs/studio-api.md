@@ -49,7 +49,7 @@ Hand.summary() / .words_with(letter, status) / .word(id) / .ink(word) / .update_
 learn.learn_strokes(hand, words, source=None) -> LearnReport   # words as in POST .../strokes below
 learn.learn_photo(hand, image, text, crop=None, turn=0) -> LearnReport
 learn.learn_sheet(hand, image) -> LearnReport
-learn.edit_word(hand, word_id, cuts=None, text=None) -> Word   # saves as confirmed
+learn.edit_word(hand, word_id, cuts=None, text=None) -> Word   # confirmed, unless new text doesn't fit the ink
 LearnReport: added: list[Word], skipped: list[{"text", "reason"}]
 
 photo.preview(image_bytes, max_side=1600) -> (jpeg_bytes, width, height)
@@ -212,7 +212,7 @@ someone confirms it).
 | `GET /api/hands/{id}/words?status=&letter=&offset=0&limit=60` | | `{"words": [WordItem], "total": 84}`, words needing review first |
 | `GET /api/hands/{id}/words/{word}/ink.png` | | Black ink on transparent, immutable |
 | `GET /api/hands/{id}/words/{word}/letter/{index}.png?v=` | | One letter, black on transparent. Splits can move, so it only caches when `v` is the current revision |
-| `PATCH /api/hands/{id}/words/{word}` | `{cuts?, text?}` or `{status: "ok"}` | `WordItem`, now confirmed |
+| `PATCH /api/hands/{id}/words/{word}` | `{cuts?, text?}` or `{status: "ok"}` | `WordItem`, now confirmed. New `text` without `cuts` stays `review` if the ink doesn't look like it |
 | `DELETE /api/hands/{id}/words/{word}` | | `204` |
 | `DELETE /api/hands/{id}/sources/{source}` | | `{"removed": 34}` |
 
