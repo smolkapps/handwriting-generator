@@ -6,10 +6,14 @@ document.getElementById("share")?.addEventListener("click", async () => {
   };
   const button = document.getElementById("share");
   if (navigator.share) {
-    try { await navigator.share(payload); return; } catch { return; }
+    try { await navigator.share(payload); return; } catch { /* fall through to copy */ }
   }
-  await navigator.clipboard.writeText(payload.url);
-  const before = button.textContent;
-  button.textContent = "Copied";
-  setTimeout(() => { button.textContent = before; }, 1500);
+  try {
+    await navigator.clipboard.writeText(payload.url);
+    const before = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = before; }, 1500);
+  } catch {
+    button.textContent = payload.url;
+  }
 });
