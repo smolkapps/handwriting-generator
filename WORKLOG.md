@@ -8,7 +8,8 @@
 - **0.4.0 first-run, local studio on this Mac:** create a handwriting, upload a page, correct the guessed text (`&` was read as `a`), learn 78 words and 62/62 letters, type a new sentence, download a PDF. The PDF is one US Letter page in that hand.
 - **Money:** stay free. The package is already MIT on GitHub and PyPI. Handwriting stays on the owner's computer. Paid analogs (Calligraphr, Nofont) sell a hosted or app convenience this repo does not yet offer. A priced page with no hosted studio would be a dead button. Revisit if a public studio is hosted.
 - **Not merged:** `i18n/20261225-global-localization` (`6d027e1`) belongs to the localization campaign and is based on an older 0.4.0 commit. Leave it.
-- **Next:** wait for unit tests, add the landing page, independent claims review, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
+- **Checks:** Ubuntu 24.04 unit tests 585 passed, 1 skipped. Chromium studio journeys 100 passed; WebKit skipped because that browser cannot launch on alienware. Landing page checked on desktop and a 390-wide phone. Share copies the page URL.
+- **Next:** independent claims review, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
 
 ## 2026-12-25: one more look before 0.4.0 goes out
 
