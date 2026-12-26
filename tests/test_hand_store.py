@@ -221,23 +221,11 @@ def test_what_a_stopped_import_left_behind_is_cleared_away(tmp_path):
     HandStore(tmp_path / "nobody-yet").sweep()
 
 
-def test_a_letter_nobody_could_recognise_does_not_count_until_there_are_three():
-    """The only "j" on a page was half a stroke that looked like nothing, and every new "j" was made from it."""
-    from handwriting_generator.hand import trusted
-
-    assert trusted([0.009]) == [False]
-    assert trusted([0.6, 0.009]) == [True, False]
-    assert trusted([0.01, 0.009, 0.015]) == [True] * 3, "perhaps that's how they write it"
-
-
-def test_coverage_leaves_out_what_could_not_be_recognised(tmp_path):
-    hand = HandStore(tmp_path).create("One j")
+def test_a_letter_without_ink_has_not_been_learned(tmp_path):
+    hand = HandStore(tmp_path).create("No j")
     [added] = hand.add_words("photo", [word("ja")])
     assert hand.coverage()["j"] == 1
-    added.scores = [0.009, 0.8]
+    added.shapes = [[0.0] * 8, [1.0] * 8]
     hand.replace_word(added)
     assert (hand.coverage()["j"], hand.coverage()["a"]) == (0, 1)
     assert "j" in hand.summary()["missing"], "so it's asked for again"
-    added.scores = []  # what a person has confirmed
-    hand.replace_word(added)
-    assert hand.coverage()["j"] == 1

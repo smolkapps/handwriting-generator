@@ -87,7 +87,7 @@ def detail(store: HandStore, hand_id: str) -> Dict[str, Any]:
         if w.status == "ok":
             for i, ch in enumerate(w.text):
                 score = w.scores[i] if w.scores else w.score
-                if ch not in best or score > best[ch][0]:
+                if w.inked(i) and (ch not in best or score > best[ch][0]):
                     best[ch] = (score, w.id, i)
     coverage = []
     for ch, count in hand.coverage().items():

@@ -69,6 +69,24 @@ def test_an_endless_word_is_not_written_over_and_over(hand):
     assert sum(written) < 8 * len(drawn)
 
 
+def test_a_hyphen_nobody_wrote_is_borrowed_and_breaks_nothing(hand):
+    """Someone wrote "halfway" for "half-way" and confirmed it. Every page with a hyphen then failed."""
+    from dataclasses import replace
+
+    from handwriting_generator.studio import jobs
+
+    learn_strokes(hand, [pens.entry(w, "print") for w in "the quick brown fox jumps over a lazy dog meet at two five".split()])
+    word, = learn_strokes(hand, [{**pens.entry("halfway", "print"), "text": "half-way"}]).added
+    assert word.status == "review"
+    word = edit_word(hand, word.id)
+    assert (word.status, hand.coverage()["-"]) == ("ok", 0)
+    listed = jobs.detail(HandStore(hand.path.parent.parent), hand.id)["coverage"]
+    assert next(c for c in listed if c["char"] == "-") == {"char": "-", "count": 0}
+    assert written(hand, "meet at two-five") == [("meetattwo-five", 3, ["-"])]
+    hand.replace_word(replace(word, shapes=[]))  # as in a handwriting saved before shapes were kept
+    assert written(hand, "meet at two-five")[0][0] == "meetattwo-five"
+
+
 def test_a_line_break_does_not_make_one_word_of_two(hand):
     entry = pens.entry("brown")
     assert learn_strokes(hand, [{**entry, "text": "br\nown"}]).skipped

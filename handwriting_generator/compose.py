@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as ndi
 
 from .fonts import default_font_path
-from .hand import Hand, Word, trusted
+from .hand import Hand, Word
 from .split import BODY, NOBODY, PROFILE_ROWS, PROFILE_TOP, body, clearance, owners, profile
 
 HOP = 0.7  # price of leaving a written word mid-way
@@ -100,7 +100,8 @@ class Scribe:
         self._gaps: Dict[str, List[float]] = defaultdict(list)
         for s, (k, i) in enumerate(spots):
             w = self.words[k]
-            by_char[w.text[i]].append(s)
+            if w.inked(i):
+                by_char[w.text[i]].append(s)
             self._before[s] = w.text[i - 1] if i else ""
             self._after[s] = w.text[i + 1] if i + 1 < len(w.text) else ""
             if w.scores:
@@ -118,8 +119,7 @@ class Scribe:
                 if len(join) == 1:
                     self._gaps[pair].append(join[0])
                     self._gaps[""].append(join[0])
-        kept = {c: [s for s, ok in zip(ids, trusted(self._score[ids])) if ok] for c, ids in by_char.items()}
-        self._by_char = {c: np.array(ids) for c, ids in kept.items() if ids}
+        self._by_char = {c: np.array(ids) for c, ids in by_char.items()}
         self._before_kind = np.array([_kind(c, True) for c in self._before.tolist()], "<U7")
         self._after_kind = np.array([_kind(c, False) for c in self._after.tolist()], "<U7")
         # How far this person reaches above and below the line, which decides how much
@@ -287,7 +287,8 @@ class Scribe:
         # With no joining stroke to run into, a borrowed letter in joined writing just touches.
         gap = 0.0 if borrowed and self.join_chance(a, b) > 0.5 else self._gap(a, b)
         gap += 0.05 * variation * float(rng.normal())
-        if a in _POINTS or b in _POINTS:  # it would get lost tucked under a leaning digit
+        if (a in _POINTS or b in _POINTS) and np.isfinite(left.min() - right_edge.max()):
+            # It would get lost tucked under a leaning digit.
             piece.x = max(0.08, gap) + body(-right_edge, right_edge)[1] - body(left, -left)[0]
         else:
             piece.x = gap - clearance(right_edge, left)

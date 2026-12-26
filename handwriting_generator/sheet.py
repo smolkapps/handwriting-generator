@@ -77,7 +77,7 @@ def _text(x: float, y: float, size: float, text: str, k: float) -> str:
 
 def read_sheet(hand: Hand, image: bytes):
     """Learn from a filled-in sheet."""
-    from .learn import LearnReport, read_known_lines
+    from .learn import LearnReport, keep, read_known_lines
 
     page = _square_up(np.asarray(open_photo(image)))
     if page is None:
@@ -99,7 +99,7 @@ def read_sheet(hand: Hand, image: bytes):
     if not found:
         raise HandwritingError("The writing on the sheet couldn't be matched to its lines.")
     return LearnReport(
-        added=hand.add_words("sheet", found),
+        added=keep(hand, "sheet", found),
         skipped=[{"text": w, "reason": "It couldn't be made out."} for w in missed],
     )
 

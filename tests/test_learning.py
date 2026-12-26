@@ -15,8 +15,8 @@ from PIL import Image
 
 from handwriting_generator import learn_photo, learn_sheet, learn_strokes
 from handwriting_generator.errors import HandwritingError, UnreadableImage
-from handwriting_generator.hand import LOWER, HandStore
-from handwriting_generator.learn import clean_text, edit_word
+from handwriting_generator.hand import LOWER, HandStore, NewWord
+from handwriting_generator.learn import clean_text, edit_word, keep
 from handwriting_generator.sheet import _CORNERS, LINES, _perspective, sheet_pdf
 from handwriting_generator.style import traits
 
@@ -303,6 +303,26 @@ def test_corrections_are_trusted_and_saved(hand):
             edit_word(hand, word.id, cuts=nonsense)
     with pytest.raises(HandwritingError):
         edit_word(hand, word.id, text="two words")
+
+
+def _new(text, *scores):
+    return NewWord(text=text, ink=np.full((20, 30), 200, np.uint8), baseline=15, x_height=10, slant=0, pen=0.1,
+                   cuts=np.linspace(0, 30, len(text) + 1).tolist(), joins=[[0.2]] * (len(text) - 1),
+                   scores=list(scores), shapes=[[1.0] * 8] * len(text), score=0.6)
+
+
+def test_a_letter_like_nobody_elses_is_asked_about_once_or_twice(hand):
+    """The only "j" on a page was half a stroke, and every new "j" was made from it. Leaving out
+    such letters without a word cost far more good ones, mostly capitals."""
+    first, second = keep(hand, "photo", [_new("jab", 0.009, 0.8, 0.8), _new("cab", 0.7, 0.8, 0.8)])
+    assert (first.status, second.status) == ("review", "ok")
+    assert first.reason == "Check the \u201cj\u201d most of all."
+    assert (hand.coverage()["j"], hand.coverage()["c"]) == (0, 1), "nothing is made from it until then"
+    edit_word(hand, first.id)
+    assert hand.coverage()["j"] == 1
+    assert [w.status for w in keep(hand, "photo", [_new("jib", 0.01, 0.8, 0.8)])] == ["review"]
+    three = keep(hand, "photo", [_new("jig", 0.01, 0.8, 0.8), _new("jug", 0.012, 0.8, 0.8)])
+    assert [w.status for w in three] == ["ok", "ok"], "that's just how they write it"
 
 
 def test_typed_text_is_matched_to_what_a_pen_writes():

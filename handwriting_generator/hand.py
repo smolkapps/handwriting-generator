@@ -103,6 +103,10 @@ class Word:
     line: int = 0
     space: float = 0.0
 
+    def inked(self, i: int) -> bool:
+        """Whether letter ``i`` is there at all. People confirm words with a hyphen they never wrote."""
+        return not self.shapes or any(self.shapes[i])
+
     @classmethod
     def from_json(cls, raw: Dict[str, Any]) -> "Word":
         """Build from untrusted JSON, keeping only known, well-typed fields."""
@@ -171,15 +175,6 @@ class NewWord:
     reason: str = ""
     line: int = 0
     space: float = 0.0
-
-
-def trusted(scores: Sequence[float]) -> List[bool]:
-    """Which samples of one character can be used, from how recognisable each is.
-
-    One that looks nothing like its letter is probably the wrong stretch of ink. It
-    counts once there are three, because then it may be how this person writes it.
-    """
-    return [score >= 0.02 or len(scores) >= 3 for score in scores]
 
 
 def default_home() -> Path:
@@ -375,13 +370,13 @@ class Hand:
         return arr
 
     def coverage(self) -> Dict[str, int]:
-        """How many trusted samples there are of each character."""
-        scores: Dict[str, List[float]] = {ch: [] for ch in CHARSET}
+        """How many samples there are of each character, in words that need no checking."""
+        counts = dict.fromkeys(CHARSET, 0)
         for w in self.words:
             if w.status == "ok":
                 for i, ch in enumerate(w.text):
-                    scores.setdefault(ch, []).append(w.scores[i] if w.scores else 1.0)
-        return {ch: sum(trusted(seen)) for ch, seen in scores.items()}
+                    counts[ch] = counts.get(ch, 0) + w.inked(i)
+        return counts
 
     def summary(self) -> Dict[str, Any]:
         """JSON-ready overview used by the studio's lists and the CLI."""

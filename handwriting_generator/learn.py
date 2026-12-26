@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -24,6 +25,7 @@ _STORE_X = 64.0  # ink is kept at most this many pixels per x-height
 _DRAW_X = 48.0  # on-screen strokes are drawn at this size
 
 SURE, USABLE = 0.17, 0.06  # typical letter likeness for "learned" and "check this one"
+STRANGE = 0.02  # a letter less recognisable than this may be the wrong stretch of ink
 _CHECK = "Check where the letters split."
 
 
@@ -45,8 +47,23 @@ def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn:
     found, missed = _read_any_way_up(
         np.asarray(open_photo(image, crop=crop, turn=turn)), words, _usual_lean(hand))
     report = LearnReport(skipped=[{"text": w, "reason": "It couldn't be found on the page."} for w in missed])
-    report.added = hand.add_words("photo", found)
+    report.added = keep(hand, "photo", found)
     return report
+
+
+def keep(hand: Hand, kind: str, new: List[NewWord], source: Optional[str] = None) -> List[Word]:
+    """Store what was just learned, after picking out words with a letter someone should look at.
+
+    A letter that can't be recognised is usually a good one that looks like nobody
+    else's, and now and then the wrong stretch of ink. New writing would be made from
+    either, so a person decides, until there are three and it's clearly their habit.
+    """
+    seen = Counter(c for w in (*hand.words, *new) if w.status == "ok" for c in w.text)
+    for w in new:
+        strange = [c for c, s in zip(w.text, w.scores) if s < STRANGE and seen[c] < 3]
+        if w.status == "ok" and strange:
+            w.status, w.reason = "review", f"Check the \u201c{strange[0]}\u201d most of all."
+    return hand.add_words(kind, new, source=source)
 
 
 def read_known_lines(hand: Hand, lines: List[Line], texts: Sequence[str]) -> Tuple[List[NewWord], List[str]]:
@@ -85,7 +102,7 @@ def learn_strokes(
             sizes.append(view.x_height)
         else:
             report.skipped.append({"text": text, "reason": "The letters couldn't be told apart."})
-    report.added = hand.add_words("screen", new, source=source)
+    report.added = keep(hand, "screen", new, source)
     return report
 
 
@@ -458,4 +475,4 @@ def learn_sheet(hand: Hand, image: bytes) -> LearnReport:
     return read_sheet(hand, image)
 
 
-__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes", "plain_text"]
+__all__ = ["LearnReport", "clean_text", "edit_word", "keep", "learn_photo", "learn_sheet", "learn_strokes", "plain_text"]

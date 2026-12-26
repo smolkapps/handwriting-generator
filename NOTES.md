@@ -101,6 +101,10 @@ is no query that could forget to filter by account.
 
 ## Tried and dropped
 
+- Telling an upside-down page by whether its ink looks more like letters the other way up. Figures and capitals look as
+  good both ways, so pages of phone numbers were turned over.
+- Leaving out letters the network couldn't recognise. Three in four were good, most of them capitals, which are the
+  letters people have fewest of. Now it asks about them.
 - Tuning the network to each writer as they add pages. No gain, on fonts or on real people.
 - Nudging each split to the thinnest nearby stroke. It carried some splits across a whole stem. The network's own answer
   is better.
