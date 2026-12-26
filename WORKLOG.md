@@ -16,7 +16,9 @@
 - **Fixes after that recheck:** the 1893 sample now uses only letters learned from that page. Install copy uses a virtual environment. README images and links are absolute GitHub URLs. The accounts browser test matches the new photo sentence. Privacy now names Install and Share clicks, and leftover photos older than an hour are removed on the next start. Package classifiers name macOS and Linux.
 - **Checks after those fixes:** Ubuntu unit tests 585 passed, 1 skipped. Chromium studio journeys 100 passed; WebKit skipped. Candidate wheel installed in a fresh venv on this Mac and on Ubuntu 24.04; Ubuntu studio `/api/me` returned local mode. Landing install steps wrap on a 375-wide screen.
 - **Independent blocker recheck (GPT):** approved `882da3b` for publication once PyPI, GitHub `main`, and the landing page are updated. All four prior blockers were confirmed fixed.
-- **Next:** push `main`, create the GitHub release, upload PyPI 0.4.0, verify a clean install, then deploy the landing page.
+- **Released 2026-12-26:** GitHub `main` is `c1adcf1`. Tag and release `v0.4.0`. PyPI shows 0.4.0. Landing live at `https://smolkapps.com/handwriting-generator/`. Clean venv installs on this Mac and Ubuntu 24.04 both ran `handwrite` 0.4.0; Mac studio `/api/me` reported local mode and photo reading. Upgrade from 0.1.0 worked. No hub card: the registration helper is stopped.
+- **Money:** free-by-choice. No dedicated social channel (Gate 2 score 6 of 12).
+- **Next:** add a hub card after the registration helper is fixed. Physical phone, stylus, camera, and printer remain untested.
 
 ## 2026-12-25: one more look before 0.4.0 goes out
 

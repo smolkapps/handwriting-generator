@@ -18,7 +18,7 @@ Every public sentence below must match the live product. Unproven lines stay off
 | The 1893 sample uses only letters learned from that page | Landing, README | Evidence hand `home-1893-full`; render seed 1893; no borrowed letters |
 | No hosted studio | Landing | Live URLs 404 on 2026-12-26 before this release |
 | Page visits and Install/Share clicks are counted with Umami | Privacy | `site/index.html` Umami script and `data-umami-event` attributes |
-| 0.4.0 install after activating a virtual environment | Landing, README | True only after PyPI shows 0.4.0 |
+| 0.4.0 install after activating a virtual environment | Landing, README | PyPI 0.4.0; clean Mac and Ubuntu venv installs verified 2026-12-26 |
 | 94% of sampled words found; 75% good enough to use without review | README | NOTES.md |
 
 Do not claim user counts, ratings, a hosted web app, Windows support, that every photo is read perfectly, that every character can be typed, or that leftover photos vanish while the studio is closed.
