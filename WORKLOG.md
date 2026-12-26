@@ -18,6 +18,7 @@
 - **Independent blocker recheck (GPT):** approved `882da3b` for publication once PyPI, GitHub `main`, and the landing page are updated. All four prior blockers were confirmed fixed.
 - **Released 2026-12-26:** GitHub `main` is `c1adcf1`. Tag and release `v0.4.0`. PyPI shows 0.4.0. Landing live at `https://smolkapps.com/handwriting-generator/`. Clean venv installs on this Mac and Ubuntu 24.04 both ran `handwrite` 0.4.0; Mac studio `/api/me` reported local mode and photo reading. Upgrade from 0.1.0 worked. No hub card: the registration helper is stopped.
 - **Money:** free-by-choice. No dedicated social channel (Gate 2 score 6 of 12).
+- **Disk cleanup 2026-12-26:** `/private/tmp/hw-review` was the Claude claims-recheck copy. Nothing was using it. Unique evidence is in `/Volumes/Studio 10TB/Builds/monetize-handwriting-evidence/hw-review-20261226/`. The tmp folder was deleted. Later review copies stay on the 10 TB drive.
 - **Next:** add a hub card after the registration helper is fixed. Physical phone, stylus, camera, and printer remain untested.
 
 ## 2026-12-25: one more look before 0.4.0 goes out
