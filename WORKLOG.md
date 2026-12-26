@@ -1,5 +1,24 @@
 # Worklog
 
+## 2026-12-25: one more look before 0.4.0 goes out
+
+- **Goal:** put 0.4.0 on the main branch. About 340 lines had changed since the reviews below, so those were reviewed
+  first.
+- **Two findings would have stopped it.** Pages of figures or capitals that were the right way up got turned over, and
+  confirming a word with a hyphen that nobody wrote made every later page with a hyphen fail. Both are fixed, and so are
+  five smaller ones.
+- **Fixing the first uncovered a bigger one.** Everything had been measured on full pages of a letter. Lists with uneven
+  lines lost over a third of their words, because lines were read two at a time, and some two-word notes couldn't be read
+  at all. On 1,040 made-up notes and lists that nothing was tuned on, 99% of words are found now and 74% were before.
+- **Also:** it needs Python 3.11 now, because older releases of three libraries have known holes and the fixed Pillow
+  needs it. `handwrite learn` uses one core instead of all of them, which is an eighth of the work and no slower.
+- **Checks:** 585 tests pass on macOS with Python 3.13, with 3.11 and the oldest libraries allowed, and with 3.15 and the
+  newest, and on Ubuntu 24.04 with 3.12. Each skips one that only the other system can run. 197 browser journeys pass in
+  Chromium and WebKit, with 3 skipped.
+- **Not checked:** real phones, tablets, pencils, cameras and printers; Windows; a public server behind HTTPS.
+- **Next:** try it with a real pen and a real phone. Then decide where to host it, if anywhere. NOTES.md lists what would
+  improve it most.
+
 ## 2026-12-23: 0.4.0, joined writing, many handwritings, accounts
 
 - **Goal:** learn a person's real handwriting, cursive included; keep several handwritings (print, cursive, left hand,
@@ -20,9 +39,6 @@
   journeys in Chromium and WebKit, from laptop to phone, 3 skipped. The built package installs into an empty environment,
   learns a page and serves the studio. `handwrite serve` under systemd with two people, one
   flooding it: the other's page still drew in half a second, and memory peaked at 1.2 GB. Accuracy is in NOTES.md.
-- **Not checked:** real phones, tablets, pencils, cameras and printers; Windows; a public server behind HTTPS.
-- **Next:** try it with a real pen and a real phone. Then decide where to host it, if anywhere. NOTES.md lists what would
-  improve it most.
 
 ## 2026-12-22 — v0.3.0: Coarticulation Engine, Natural Passage & Photo Ingest, Print PDFs, and Web Studio
 

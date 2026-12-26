@@ -71,12 +71,13 @@ Nothing here was used to tune or train on, except that the prices in `compose.py
 | --- | --- |
 | 24 font families the network never saw, size and slant unknown | cursive 98.9% of letters placed right, print 100% |
 | 163 real people writing on a tablet (BRUSH) | cursive 89% (10 people), mixed 93% (19), print 97% (134) |
-| 14 real pages, 10 writers, 1865 to recent | 94% of 1,321 words found, 76% good enough to use without asking |
-| Apple's reader on those pages, and on new text in the same hands | 67% and 75% of words |
+| 14 real pages, 10 writers, 1865 to recent | 94% of 1,321 words found, 75% good enough to use without asking |
+| 1,040 made-up notes and lists of 1 to 14 uneven lines, half of them in those people's hands or the built-in font | 99% of words found (it was 74% before lines were judged as described above) |
+| Apple's reader on those pages, and on new text in the same hands | 68% and 74% of words |
 
 The last row is the most useful one. It needs no opinion from this program, and it caught real faults: lines set too
 close for people with tall loops, and commas filed as the end of the letter before. The new text is easier than the
-letters (everyday words, clean paper), so 75% doesn't mean it writes better than they did. It means a reader loses
+letters (everyday words, clean paper), so 74% doesn't mean it writes better than they did. It means a reader loses
 nothing to the splicing.
 
 Learning a page takes 2 to 7 seconds on an M5 Max and about 10 on a 2018 desktop processor. A page preview takes 0.3
