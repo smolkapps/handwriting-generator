@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Handwriting: write new text in a real hand</title>
-  <meta name="description" content="Teach Handwriting a person's print or cursive from a photo or from words written on a screen, then write new text in that hand as a PDF or PNG. Free. Needs Python 3.11. Everything stays on your computer.">
+  <meta name="description" content="Teach Handwriting a person's print or cursive from a photo or from words written on a screen, then write new English text in that hand as a PDF or PNG. Free. Needs Python 3.11 or newer. When you run it on your own computer, the writing stays there.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
@@ -17,7 +17,7 @@
   <meta property="og:site_name" content="smolkapps">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Handwriting: write new text in a real hand">
-  <meta property="og:description" content="Learn a person's print or cursive from a photo or an on-screen canvas, then write new text in that hand. Free. Python 3.11.">
+  <meta property="og:description" content="Learn a person's print or cursive from a photo or an on-screen canvas, then write new text in that hand. Free. Python 3.11 or newer.">
   <meta property="og:url" content="https://smolkapps.com/handwriting-generator/">
   <meta property="og:image" content="https://smolkapps.com/handwriting-generator/assets/og.png">
   <meta property="og:image:width" content="1200">
@@ -37,7 +37,7 @@
     "@type": "SoftwareApplication",
     "name": "Handwriting",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "macOS, Linux",
+    "operatingSystem": "macOS, Ubuntu",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "url": "https://smolkapps.com/handwriting-generator/",
     "downloadUrl": "https://pypi.org/project/handwriting-generator/",
@@ -58,7 +58,7 @@
   </header>
   <main id="main">
     <h1>Write new text in a real hand</h1>
-    <p class="lead">Teach it someone's handwriting, print or cursive, from a photo of a page or from words written on a screen. Then type anything and download a PDF or PNG in that hand. Free. Everything stays on your computer.</p>
+    <p class="lead">Teach it someone's handwriting, print or cursive, from a photo of a page or from words written on a screen. Then type English letters, digits, and common punctuation, and download a PDF or PNG in that hand. Free. When you run it on your own computer, the writing stays there.</p>
     <p class="actions">
       <a class="btn" href="#install" data-umami-event="handwriting-install">Install</a>
       <button class="btn quiet" type="button" id="share" data-umami-event="handwriting-share">Share</button>
@@ -69,15 +69,15 @@
       <figcaption>Part of a letter from 1893.</figcaption>
     </figure>
     <figure>
-      <img src="/handwriting-generator/assets/new-text.png" width="900" height="280" alt="New text in the same handwriting, made by joining letters from that letter">
-      <figcaption>New text written from that one page.</figcaption>
+      <img src="/handwriting-generator/assets/new-text.png" width="952" height="193" alt="New text in the same handwriting, made by joining letters from that letter">
+      <figcaption>New text written from that page.</figcaption>
     </figure>
 
     <h2 id="install">Install</h2>
     <p>You need Python 3.11 or newer. It is tested on macOS and Ubuntu.</p>
-    <pre><code>pip install handwriting-generator
+    <pre><code>pip install --upgrade handwriting-generator
 handwrite studio --open</code></pre>
-    <p>That opens the studio in your browser. Start a handwriting, teach it, and write. <code>handwrite studio --lan</code> lets a phone or tablet on the same network join by scanning a code that works once.</p>
+    <p>Use <code>--upgrade</code> if an older copy is already installed. That opens the studio in your browser. Start a handwriting, teach it, and write. <code>handwrite studio --lan</code> lets a phone or tablet on the same network join by scanning a code that works once. Writing from that phone then travels to the computer running the studio.</p>
     <p>Source and issues: <a href="https://github.com/smolkapps/handwriting-generator">github.com/smolkapps/handwriting-generator</a>.</p>
 
     <h2>What it does</h2>
@@ -95,14 +95,14 @@ handwrite studio --open</code></pre>
 
     <h2>What it does not do</h2>
     <ul>
-      <li>It knows the English alphabet, digits, and common punctuation. Accented letters come out in a built-in font. Emoji and other alphabets are left out, and it tells you which.</li>
+      <li>It knows the English alphabet, digits, and common punctuation. Some accented letters come out in a built-in font. Other accents, emoji, and other alphabets are left out, and it tells you which.</li>
       <li>Letters it has not seen are borrowed from that font until you add more writing.</li>
       <li>Where two lines of writing tangle, it leaves out words it cannot separate.</li>
       <li>There is no hosted website that runs the studio for you. You install it and run it yourself.</li>
     </ul>
 
     <h2>Price</h2>
-    <p>Free. The code and the letter model are under the MIT license.</p>
+    <p>Free. The code and the letter model are under the MIT license. The built-in font is under the SIL Open Font License.</p>
   </main>
   <footer>
     <p><a href="/handwriting-generator/privacy/">Privacy</a> · <a href="https://github.com/smolkapps/handwriting-generator">GitHub</a> · <a href="https://pypi.org/project/handwriting-generator/">PyPI</a></p>

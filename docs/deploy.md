@@ -61,7 +61,8 @@ When it's busy, accounts take turns however much each has asked for, and with tw
 all of them. Two cores leave one worker, so give it four if more than a few people will use it at once.
 
 Each account can store 500 MB of handwriting, which `--storage-mb` changes. Uploaded photos come on top of that, up to
-ten per account at 30 MB each, and are deleted after an hour or as soon as they've been learned from.
+ten per account at 30 MB each. While the studio is running they are deleted after an hour or as soon as they've been
+learned from.
 
 Run one server per data folder. Rate limits and work limits live in its memory, so a second one would double them.
 

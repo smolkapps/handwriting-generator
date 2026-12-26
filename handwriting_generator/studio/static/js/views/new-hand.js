@@ -92,7 +92,7 @@ export function newHandPage(hands) {
     el: h("div", { class: "page narrow" },
       pageHead("New handwriting", { back: !first && { label: "Handwritings", href: link("hands") } }),
       first && h("p", { class: "lead" },
-        "First, write some words by hand, so this app can learn your letters. Then type anything, and it makes a page in your handwriting."),
+        "First, write some words by hand, so this app can learn your letters. Then type new text, and it makes a page in your handwriting."),
       form,
       keptDetails(),
       h("div", { class: "aside-action" },

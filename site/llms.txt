@@ -1,8 +1,8 @@
 # Handwriting
 
-> Teach it someone's handwriting, print or cursive, and write new text in that hand. Free. Python 3.11. Runs on your computer.
+> Teach it someone's handwriting, print or cursive, and write new English text in that hand. Free. Python 3.11 or newer. When you run it on your own computer, the writing stays there.
 
 - Landing: https://smolkapps.com/handwriting-generator/
 - Source: https://github.com/smolkapps/handwriting-generator
 - Package: https://pypi.org/project/handwriting-generator/
-- Install: pip install handwriting-generator && handwrite studio --open
+- Install: pip install --upgrade handwriting-generator && handwrite studio --open

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy · Handwriting</title>
-  <meta name="description" content="Handwriting runs on your computer. Photos and learned writing stay there unless you export them.">
+  <meta name="description" content="When you run Handwriting on your own computer, learned writing stays there. Photos of whole pages are removed after learning, or after about an hour while the studio is running.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
@@ -28,8 +28,9 @@
     <h1>Privacy</h1>
     <p>This page describes the Handwriting program you install, version 0.4.0.</p>
     <ul>
-      <li>The studio runs on your computer. Learned handwriting is stored in <code>~/.handwriting-generator</code>, or wherever <code>HANDWRITING_HOME</code> points.</li>
-      <li>A photo you add is deleted as soon as its words are learned, or after about an hour. Pictures of the single words are kept.</li>
+      <li>The default studio runs on your computer and is reachable only from that computer. Learned handwriting is stored in <code>~/.handwriting-generator</code>, or wherever <code>HANDWRITING_HOME</code> points. Text you type to make a page is kept in the browser.</li>
+      <li>If you start the studio with <code>--lan</code>, a phone or tablet on the same network can send writing to that computer. If someone runs <code>handwrite serve</code>, learned handwriting is stored on that server.</li>
+      <li>While the studio is running, a photo of a whole page is deleted once its words are learned. Otherwise the studio removes it after about an hour. If the studio is closed first, leftover photo files stay until the studio is started again. Pictures of the single words, and the text typed for them, stay until you delete the handwriting.</li>
       <li>On a Mac, guessing the text of a photo uses Apple's text reader on that Mac.</li>
       <li>This website does not receive your handwriting. Page visits are counted with Umami on umami.smolkin.org, without advertising cookies.</li>
     </ul>

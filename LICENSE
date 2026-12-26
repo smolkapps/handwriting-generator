@@ -22,7 +22,8 @@ SOFTWARE.
 
 ---
 
-This MIT license applies to the handwriting-generator source code only.
+This MIT license applies to the handwriting-generator source code and to the
+bundled letter model in handwriting_generator/model/letters.npz.
 
 The bundled font "Shadows Into Light" (handwriting_generator/fonts/
 ShadowsIntoLight.ttf), by Kimberly Geswein, is licensed separately under the

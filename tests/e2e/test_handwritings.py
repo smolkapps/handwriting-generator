@@ -195,7 +195,7 @@ def test_what_is_kept_is_said_before_anything_is_given(open_page, studio_url, gi
     hand = give_hand(page, "Careful")
     for way in ("paper", "existing"):
         page.goto(f"{studio_url}/#/hands/{hand}/add/{way}")
-        expect(page.get_by_text("The photo is deleted as soon as its words are learned, or after about an hour.")).to_be_visible()
+        expect(page.get_by_text("While this studio is running, the photo is deleted once its words are learned, or after about an hour.")).to_be_visible()
 
 
 def test_importing_a_copy_gives_it_its_own_name(open_page, studio_url, give_hand, tmp_path):

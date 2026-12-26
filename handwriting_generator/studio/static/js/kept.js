@@ -5,13 +5,13 @@ import { h } from "./dom.js";
 import { inAccountsMode } from "./session.js";
 import { list } from "./ui.js";
 
-export const PHOTO_KEPT = "The photo is deleted as soon as its words are learned, or after about an hour. Pictures of the single words are kept.";
+export const PHOTO_KEPT = "While this studio is running, the photo is deleted once its words are learned, or after about an hour. Pictures of the single words, and the text typed for them, are kept.";
 
 export function whatIsKept() {
   const accounts = inAccountsMode();
   return list([
     "A picture of each word you add, what it says, and which letter is where. The words of a letter or page stay in their order. All of it is kept until you delete it.",
-    "Photos of whole pages are deleted as soon as their words are learned, or after about an hour.",
+    "While this studio is running, photos of whole pages are deleted once their words are learned, or after about an hour. If the studio is closed first, leftover photo files stay until the studio is started again.",
     accounts
       ? "What you type to make a page is kept in this browser, even after you sign out. It is sent to this site to draw the page, and is not saved there."
       : "What you type to make a page is kept in this browser.",

@@ -1,25 +1,26 @@
 # Handwriting generator
 
 Teach it someone's handwriting, print or cursive, and it writes new text in that hand. It learns from a photo of a page
-they've written, or from words written on a screen, and gives you a PDF to print or a PNG. Everything stays on your own
-computer.
+they've written, or from words written on a screen, and gives you a PDF to print or a PNG. When you run it on your own
+computer, the writing stays there.
 
 ![Three lines of joined handwriting in faded ink on ruled paper: "delphia. I had often heard of Wannamakah's big store and wished to"](docs/images/letter-1893.jpg)
 
 ![New text in the same handwriting: "Nobody wrote these words by hand. They were made from the letter above, by joining its own letters in a new order."](docs/images/new-text.png)
 
-The first picture is part of a letter from 1893. The second is what this program wrote after learning from that one page.
+The first picture is part of a letter from 1893. The second is what this program wrote after learning from that page.
 
 ## Try it
 
 You need Python 3.11 or newer. It's tested on macOS and Ubuntu.
 
 ```sh
-pip install handwriting-generator
+pip install --upgrade handwriting-generator
 handwrite studio --open
 ```
 
-Until 0.4.0 is on PyPI, install from GitHub instead: `pip install git+https://github.com/smolkapps/handwriting-generator`.
+`--upgrade` matters if an older copy is already installed. To install from GitHub instead:
+`pip install git+https://github.com/smolkapps/handwriting-generator`.
 
 That opens the studio in your browser. Start a handwriting, teach it, and write. Use `handwrite studio --lan` instead to
 reach it from a phone or tablet on the same network: the studio shows a code to scan, which works once.
@@ -52,7 +53,7 @@ letter and more real joins to reuse, so the writing gets better as you add them.
 | --- | --- |
 | 134 people who print, writing on a tablet | 97% of letters matched to the right ink |
 | 10 people who join their letters, writing on a tablet | 89% |
-| 14 real pages by 10 people, from 1865 to a few years ago | 94% of words found and learned |
+| 14 real pages by 10 people, from 1865 to a few years ago | 94% of words found; 75% good enough to use without review |
 | Apple's text reader looking at those pages | reads 68% of the words |
 | Apple's text reader looking at new, everyday text in the same handwritings | reads 74% of the words |
 
@@ -102,9 +103,10 @@ through the API in [docs/studio-api.md](docs/studio-api.md). `tools/` has what i
 
 ## Credits
 
-The code and the letter network are under the [MIT license](LICENSE). The network learned from openly licensed fonts and
-from letters in NIST Special Database 19, which is in the public domain. The built-in font is Shadows Into Light by
-Kimberly Geswein, under the [SIL Open Font License](handwriting_generator/fonts/OFL.txt).
+The code and the letter network (`handwriting_generator/model/letters.npz`) are under the [MIT license](LICENSE). The
+network learned from openly licensed fonts and from letters in NIST Special Database 19, which is in the public domain.
+The built-in font is Shadows Into Light by Kimberly Geswein, under the
+[SIL Open Font License](handwriting_generator/fonts/OFL.txt).
 
 The handwritings in the pictures come from letters in the public domain or with no known restrictions. The first is from
 Kate V. Hunter to Alice Mary Longfellow, 26 December 1893, held by the National Park Service, Longfellow

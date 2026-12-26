@@ -9,7 +9,10 @@
 - **Money:** stay free. The package is already MIT on GitHub and PyPI. Handwriting stays on the owner's computer. Paid analogs (Calligraphr, Nofont) sell a hosted or app convenience this repo does not yet offer. A priced page with no hosted studio would be a dead button. Revisit if a public studio is hosted.
 - **Not merged:** `i18n/20261225-global-localization` (`6d027e1`) belongs to the localization campaign and is based on an older 0.4.0 commit. Leave it.
 - **Checks:** Ubuntu 24.04 unit tests 585 passed, 1 skipped. Chromium studio journeys 100 passed; WebKit skipped because that browser cannot launch on alienware. Landing page checked on desktop and a 390-wide phone. Share copies the page URL.
-- **Next:** independent claims review, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
+- **Independent claims review (GPT):** held publication. Public install still pointed at 0.1.0 / 0.3.0; LICENSE limited MIT to source; privacy and "type anything" copy overclaimed; README said 94% of words were found and learned.
+- **Copy and license fixes:** LICENSE now covers `letters.npz`. Landing, README, privacy, and studio kept-text now scope local storage, photo cleanup, and supported characters. README benchmark now matches NOTES.md. The 1893 sample PNG was regenerated from the Commons page with a receipt in the evidence folder.
+- **Rechecks after the copy fixes:** Ubuntu unit tests exited 0 with 1 skip. The kept-photo studio journey passed in Chromium. Landing and privacy pages checked on desktop and a 390-wide phone. Share falls back to showing the URL when the clipboard is blocked.
+- **Next:** independent recheck of the corrected claims, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
 
 ## 2026-12-25: one more look before 0.4.0 goes out
 
