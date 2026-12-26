@@ -1,6 +1,7 @@
 // The page as it will come out, redrawn as things change. The last good page stays
 // up until the next one is ready, and answers that arrive late are dropped.
 
+import { t } from "./i18n.js";
 import { api, isAbort } from "./api.js";
 import { clamp, h, replace, setStyle } from "./dom.js";
 import { button, chevron, problem } from "./ui.js";
@@ -18,12 +19,12 @@ export class PagePreview {
     this.page = 0;
     this.pages = 1;
     this.image = null;
-    this.stage = h("div", { class: "page-stage", role: "group", "aria-label": "Page" });
-    this.zoom = button("Zoom in", { kind: "quiet", onclick: () => this.zoomTo(!this.stage.classList.contains("zoomed")) });
+    this.stage = h("div", { class: "page-stage", role: "group", "aria-label": t("Page") });
+    this.zoom = button(t("Zoom in"), { kind: "quiet", onclick: () => this.zoomTo(!this.stage.classList.contains("zoomed")) });
     this.message = h("div", { class: "preview-message" });
     this.where = h("span", { role: "status" });
-    this.previous = button(chevron("left"), { "aria-label": "Previous page", class: "btn plain square", onclick: () => this.turnTo(this.page - 1) });
-    this.next = button(chevron("right"), { "aria-label": "Next page", class: "btn plain square", onclick: () => this.turnTo(this.page + 1) });
+    this.previous = button(chevron("left"), { "aria-label": t("Previous page"), class: "btn plain square", onclick: () => this.turnTo(this.page - 1) });
+    this.next = button(chevron("right"), { "aria-label": t("Next page"), class: "btn plain square", onclick: () => this.turnTo(this.page + 1) });
     this.busy = h("span", { class: "muted", role: "status" });
     this.turner = h("div", { class: "page-turner" }, this.previous, this.where, this.next);
     this.el = h("div", { class: "preview" }, this.stage, this.message, h("div", { class: "preview-foot" }, this.turner, this.zoom, extra, this.busy));
@@ -55,7 +56,7 @@ export class PagePreview {
     }
     const request = new AbortController();
     this.request = request;
-    this.slow = setTimeout(() => { this.busy.textContent = "Updating"; }, SLOW_MS);
+    this.slow = setTimeout(() => { this.busy.textContent = t("Updating"); }, SLOW_MS);
     try {
       const { blob, headers } = await api.render({ ...this.options, page_index: this.page }, request.signal);
       const pages = Number(headers.get("X-Page-Count")) || 1;
@@ -65,7 +66,7 @@ export class PagePreview {
         return;
       }
       const url = URL.createObjectURL(blob);
-      const image = h("img", { src: url, alt: `Page ${this.page + 1} of your text` });
+      const image = h("img", { src: url, alt: t("Page {current} of your text", { current: this.page + 1 }) });
       await image.decode();
       if (this.request !== request) {
         URL.revokeObjectURL(url);
@@ -92,7 +93,7 @@ export class PagePreview {
   zoomTo(on) {
     this.stage.classList.toggle("zoomed", on);
     this.stage.tabIndex = on ? 0 : -1; // so the arrow keys can move around the page
-    this.zoom.textContent = on ? "Zoom out" : "Zoom in";
+    this.zoom.textContent = on ? t("Zoom out") : t("Zoom in");
   }
 
   quick() {
@@ -124,7 +125,7 @@ export class PagePreview {
   showPages() {
     this.turner.hidden = this.pages < 2;
     this.zoom.hidden = !this.url;
-    this.where.textContent = `Page ${this.page + 1} of ${this.pages}`;
+    this.where.textContent = t("Page {current} of {total}", { current: this.page + 1, total: this.pages });
     this.previous.disabled = this.page === 0;
     this.next.disabled = this.page >= this.pages - 1;
     this.onPages?.(this.pages);

@@ -1,3 +1,5 @@
+import { locale, reason, t } from "./i18n.js";
+
 // The only module that talks to the server. Shapes are described in docs/studio-api.md.
 
 export class ApiError extends Error {
@@ -16,12 +18,12 @@ export class ApiError extends Error {
 
 export const isAbort = (error) => error?.name === "AbortError";
 
-const OFFLINE = "Can't connect. Check your internet connection and try again.";
-const SLOW = "That took too long. Try again.";
-const BROKEN = "Something went wrong. Try again.";
+const OFFLINE = t("Can't connect. Check your internet connection and try again.");
+const SLOW = t("That took too long. Try again.");
+const BROKEN = t("Something went wrong. Try again.");
 
 let signInAgain = async () => {
-  throw new ApiError("signed_out", "Sign in to continue.", 401);
+  throw new ApiError("signed_out", t("Sign in to continue."), 401);
 };
 
 /** `handler` resolves once the same person has signed back in, so requests can carry on. */
@@ -31,9 +33,15 @@ export function onSignedOut(handler) {
 
 function toError(status, body, retryAfter) {
   const known = body?.error;
-  return new ApiError(
-    known?.code || "server", known?.message || BROKEN, status, Number(retryAfter) || 0,
-  );
+  const delay = Number(retryAfter) || 0;
+  let message = known?.message ? reason(known.message) : BROKEN;
+  if (locale !== "en-US" && known?.message && message === known.message) {
+    const reference = /^Something went wrong on our side\. \(([0-9a-f]{8})\)$/.exec(message);
+    message = reference ? t("Something went wrong on our side. ({reference})", { reference: reference[1] })
+      : delay ? t("Try again in {seconds} seconds.", { seconds: delay })
+        : t("This request could not be completed. Check your input and try again.");
+  }
+  return new ApiError(known?.code || "server", message, status, delay);
 }
 
 async function send(method, path, { json, body, type, signal, keepalive, timeout = 30000 } = {}) {

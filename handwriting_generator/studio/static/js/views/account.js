@@ -1,5 +1,6 @@
 // Account details, password, signed-in devices and storage. Not used in local mode.
 
+import { date, number, t } from "../i18n.js";
 import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { count } from "../handwriting.js";
@@ -11,7 +12,7 @@ import {
   button, field, loading, openDialog, pageHead, problem, toast, toastError, whileBusy,
 } from "../ui.js";
 
-const megabytes = (bytes) => `${(bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: bytes < 10485760 ? 1 : 0 })} MB`;
+const megabytes = (bytes) => t("{size} MB", { size: number(bytes / 1048576, { maximumFractionDigits: bytes < 10485760 ? 1 : 0 }) });
 
 const passwordField = (label, autocomplete = "current-password") => field(
   label, h("input", { type: "password", autocomplete }),
@@ -26,7 +27,7 @@ function section(title, fields, label, save) {
     onsubmit: (e) => {
       e.preventDefault();
       failure.textContent = "";
-      whileBusy(submit, "Saving", async () => {
+      whileBusy(submit, t("Saving"), async () => {
         try {
           toast(await save());
         } catch (error) {
@@ -40,15 +41,15 @@ function section(title, fields, label, save) {
 export async function accountView() {
   await loadSession();
   const { account, limits } = session.me;
-  const name = field("Name", h("input", { type: "text", autocomplete: "name", maxlength: 80, value: account.name || "" }));
-  const email = field("Address", h("input", { type: "email", autocomplete: "email", value: account.email }));
-  const emailPassword = passwordField("Current password");
-  const oldPassword = passwordField("Current password");
-  const newPassword = passwordField("New password", "new-password");
+  const name = field(t("Name"), h("input", { type: "text", autocomplete: "name", maxlength: 80, value: account.name || "" }));
+  const email = field(t("Address"), h("input", { type: "email", autocomplete: "email", value: account.email }));
+  const emailPassword = passwordField(t("Current password"));
+  const oldPassword = passwordField(t("Current password"));
+  const newPassword = passwordField(t("New password"), "new-password");
   const devices = h("div", {});
 
-  const signOut = button("Sign out", {
-    onclick: () => whileBusy(signOut, "Signing out", async () => {
+  const signOut = button(t("Sign out"), {
+    onclick: () => whileBusy(signOut, t("Signing out"), async () => {
       try {
         await api.signOut();
         signedOut();
@@ -70,39 +71,39 @@ export async function accountView() {
   loadDevices();
 
   return {
-    title: "Account",
+    title: t("Account"),
     el: h("div", { class: "page narrow account" },
-      pageHead("Account", { actions: signOut }),
-      section(null, [name], "Save name", async () => {
+      pageHead(t("Account"), { actions: signOut }),
+      section(null, [name], t("Save name"), async () => {
         session.me = await api.updateAccount({ name: name.input.value.trim() });
-        return "Name saved.";
+        return t("Name saved.");
       }),
-      section("Email", [email, emailPassword], "Change email", async () => {
+      section(t("Email"), [email, emailPassword], t("Change email"), async () => {
         session.me = await api.updateAccount({ email: email.input.value.trim(), password: emailPassword.input.value });
         emailPassword.input.value = "";
-        return "Email changed.";
+        return t("Email changed.");
       }),
-      section("Password", [oldPassword, newPassword], "Change password", async () => {
+      section(t("Password"), [oldPassword, newPassword], t("Change password"), async () => {
         session.me = await api.updateAccount({ new_password: newPassword.input.value, password: oldPassword.input.value });
         oldPassword.input.value = "";
         newPassword.input.value = "";
-        return "Password changed.";
+        return t("Password changed.");
       }),
-      h("section", {}, h("h2", {}, "Signed-in devices"), devices),
-      h("section", {}, h("h2", {}, "Storage"),
-        h("p", {}, `Handwritings use ${megabytes(limits.storage_used)} of ${megabytes(limits.storage_bytes)}.`)),
-      h("section", {}, h("h2", {}, "What is kept, and who can see it"), whatIsKept()),
-      h("section", {}, h("h2", {}, "Delete account"),
-        h("p", {}, "This deletes your handwritings, any photos still here, your name and your email address. What you typed is removed from this browser."),
-        h("div", { class: "actions" }, button("Delete account", { onclick: deleteAccount })))),
+      h("section", {}, h("h2", {}, t("Signed-in devices")), devices),
+      h("section", {}, h("h2", {}, t("Storage")),
+        h("p", {}, t("Handwritings use {used} of {limit}.", { used: megabytes(limits.storage_used), limit: megabytes(limits.storage_bytes) }))),
+      h("section", {}, h("h2", {}, t("What is kept, and who can see it")), whatIsKept()),
+      h("section", {}, h("h2", {}, t("Delete account")),
+        h("p", {}, t("This deletes your handwritings, any photos still here, your name and your email address. What you typed is removed from this browser.")),
+        h("div", { class: "actions" }, button(t("Delete account"), { onclick: deleteAccount })))),
   };
 }
 
 function deviceRow(one, reload) {
   const seen = new Date(one.last_seen);
-  const remove = button("Sign out", {
-    "aria-label": `Sign out ${one.label}`,
-    onclick: () => whileBusy(remove, "Signing out", async () => {
+  const remove = button(t("Sign out"), {
+    "aria-label": t("Sign out {device}", { device: one.label }),
+    onclick: () => whileBusy(remove, t("Signing out"), async () => {
       try {
         await api.removeDevice(one.id);
         await reload();
@@ -112,38 +113,38 @@ function deviceRow(one, reload) {
     }),
   });
   return h("li", {}, h("span", {}, one.label, h("span", { class: "muted" },
-    one.current ? ", this device" : `, last used ${seen.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`)),
+    one.current ? t(", this device") : t(", last used {date}", { date: date(seen, { day: "numeric", month: "long" }) }))),
   !one.current && remove);
 }
 
 async function deleteAccount() {
   const hands = await api.hands().catch(() => []);
-  const password = passwordField("Your password");
-  const confirm = button("Delete my account", { kind: "danger", type: "submit", form: "delete-account" });
+  const password = passwordField(t("Your password"));
+  const confirm = button(t("Delete my account"), { kind: "danger", type: "submit", form: "delete-account" });
   const form = h("form", {
     id: "delete-account", class: "form", novalidate: true,
     onsubmit: (e) => {
       e.preventDefault();
-      whileBusy(confirm, "Deleting", async () => {
+      whileBusy(confirm, t("Deleting"), async () => {
         try {
           await api.deleteAccount(password.input.value);
           tellOtherTabsDeleted(session.me.account.id);
           device.clear();
           dialog.close();
           signedOut();
-          toast("Your account was deleted.");
+          toast(t("Your account was deleted."));
         } catch (error) {
           password.showError(error.message);
         }
       });
     },
   },
-  hands.length > 0 && h("p", {}, `${count(hands.length, "handwriting")} will be deleted: ${hands.map((x) => x.name).join(", ")}.`),
-  h("p", {}, "Your name, your email address, any photos still here and what you typed in this browser are deleted too. There is no way to get any of it back."),
+  hands.length > 0 && h("p", {}, t("{handwritings} will be deleted: {names}.", { handwritings: count(hands.length, "handwriting"), names: hands.map((x) => x.name).join(", ") })),
+  h("p", {}, t("Your name, your email address, any photos still here and what you typed in this browser are deleted too. There is no way to get any of it back.")),
   password);
-  const dialog = openDialog("Delete your account?", form, {
-    actions: [confirm, button("Cancel", { onclick: () => dialog.close() }),
-      hands.length > 0 && h("a", { class: "btn quiet", href: link("hands"), onclick: () => dialog.close() }, "Export them first")],
+  const dialog = openDialog(t("Delete your account?"), form, {
+    actions: [confirm, button(t("Cancel"), { onclick: () => dialog.close() }),
+      hands.length > 0 && h("a", { class: "btn quiet", href: link("hands"), onclick: () => dialog.close() }, t("Export them first"))],
   });
 }
 

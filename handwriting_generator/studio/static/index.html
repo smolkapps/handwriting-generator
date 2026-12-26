@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}" dir="{{dir}}">
 <head>
   <meta charset="utf-8">
-  <title>Handwriting</title>
+  <title>{{title}}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Write new text in your own handwriting.">
+  <meta name="description" content="{{description}}">
   <meta name="robots" content="noindex">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Handwriting">
+  <meta name="apple-mobile-web-app-title" content="{{title}}">
   <link rel="icon" href="icons/favicon.ico" sizes="48x48">
   <link rel="icon" href="icons/favicon.svg" type="image/svg+xml" sizes="any">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/screens.css">
   <!-- Every file main.js leads to, so a slow connection fetches them together instead of one layer at a time. -->
+  <link rel="modulepreload" href="js/i18n.js">
   <link rel="modulepreload" href="js/api.js">
   <link rel="modulepreload" href="js/cropper.js">
   <link rel="modulepreload" href="js/delete-word.js">
@@ -49,9 +50,9 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">{{skip}}</a>
   <header id="header"></header>
-  <main id="main"><div class="page"><p class="loading muted">Loading</p></div></main>
-  <noscript><p class="page">Handwriting needs JavaScript. Turn it on for this site and reload.</p></noscript>
+  <main id="main"><div class="page"><p class="loading muted">{{loading}}</p></div></main>
+  <noscript><p class="page">{{noscript}}</p></noscript>
 </body>
 </html>

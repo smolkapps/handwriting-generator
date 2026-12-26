@@ -47,7 +47,7 @@
 
 .tabs { display: flex; gap: 4px; margin-bottom: 24px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .tabs a { flex: none; display: flex; align-items: center; min-height: 44px; padding: 0 12px; margin-bottom: -1px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; }
-.tabs a:first-child { margin-left: -12px; }
+.tabs a:first-child { margin-inline-start: -12px; }
 .tabs a[aria-current] { color: var(--text); border-color: var(--accent); }
 .tabs a:focus-visible { outline-offset: -3px; }
 
@@ -55,7 +55,7 @@
 .prompt { min-height: 82px; }
 .prompt-word { font-size: 40px; line-height: 1.2; font-weight: 600; letter-spacing: 0; }
 .writing-controls { display: flex; justify-content: space-between; gap: 10px; margin: 14px 0 12px; }
-.writing-controls .actions { flex-wrap: nowrap; }
+.writing-controls .actions { min-inline-size: 0; }
 .writing-controls .btn { min-width: 64px; }
 .writing-controls > .btn { min-width: 104px; }
 .left-handed .writing-controls { flex-direction: row-reverse; }
@@ -73,7 +73,7 @@
 .written { display: flex; align-items: flex-end; justify-content: center; min-width: 44px; min-height: 60px; padding: 8px 8px 20px; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
 .written.saving { opacity: 0.5; }
 .written.skipped { position: relative; min-width: 92px; padding-bottom: 32px; outline: 1px dashed var(--danger); outline-offset: -4px; }
-.written-note { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; font-size: 13px; line-height: 1; color: var(--danger); white-space: nowrap; }
+.written-note { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; font-size: 13px; line-height: 1.2; color: var(--danger); max-inline-size: 100%; overflow-wrap: anywhere; text-align: center; }
 .written-large canvas, .written-large img { max-width: 100%; height: auto; }
 .written-large img { max-height: 40dvh; object-fit: contain; }
 .writing-progress { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; min-height: 44px; margin-top: 12px; }
@@ -169,11 +169,11 @@
 .text-notice:empty { display: none; }
 .hand-picker {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 12px;
-  border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer;
+  border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
 .picker-hand { display: grid; min-width: 0; }
 .pick-list li { border-top: 1px solid var(--line); }
-.pick { display: grid; justify-items: start; width: 100%; padding: 14px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pick { display: grid; justify-items: start; width: 100%; padding: 14px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .pick[aria-pressed="true"] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
 .pick:focus-visible { outline-offset: -3px; }
 @media (hover: hover) { .hand-picker:hover, .pick:hover { background: var(--accent-tint); } }
@@ -193,7 +193,7 @@
 .more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
-summary::after { content: ""; width: 8px; height: 8px; margin: -4px 0 0 10px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+summary::after { content: ""; width: 8px; height: 8px; margin-block-start: -4px; margin-inline-start: 10px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
 [open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
 .more[open] { display: grid; gap: 14px; }
 .swatches .choice-row { gap: 4px; }
@@ -229,7 +229,7 @@ summary::after { content: ""; width: 8px; height: 8px; margin: -4px 0 0 10px; bo
 
 @media (max-width: 599px) {
   .tabs a { padding: 0 8px; }
-  .tabs a:first-child { margin-left: -8px; }
+  .tabs a:first-child { margin-inline-start: -8px; }
   .writing-controls .btn { min-width: 0; }
   .writing-controls > .btn { min-width: 88px; }
 }

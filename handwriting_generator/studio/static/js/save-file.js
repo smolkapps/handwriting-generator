@@ -1,6 +1,7 @@
 // Hand a finished file to the person. Apps opened from the iPhone or iPad home screen
 // can't download, so those get the share sheet, where the file can be saved or sent.
 
+import { t } from "./i18n.js";
 import { h } from "./dom.js";
 import { button, openDialog, toastError } from "./ui.js";
 
@@ -24,8 +25,8 @@ export function saveFile(blob, name) {
 
 /** Sharing must start from a tap, and making the file took too long for the first one to count. */
 export function offerShare(file) {
-  const dialog = openDialog("Your file is ready", h("p", {}, file.name), {
-    actions: [button("Save or share", {
+  const dialog = openDialog(t("Your file is ready"), h("p", {}, file.name), {
+    actions: [button(t("Save or share"), {
       kind: "primary",
       onclick: async () => {
         try {

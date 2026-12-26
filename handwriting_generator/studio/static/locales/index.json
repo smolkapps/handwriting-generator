@@ -1,0 +1,28 @@
+{
+  "default": "en-US",
+  "languages": {
+    "en-US": {"name": "English", "dir": "ltr"},
+    "es-ES": {"name": "Español (España)", "dir": "ltr"},
+    "es-MX": {"name": "Español (México)", "dir": "ltr"},
+    "pt-BR": {"name": "Português (Brasil)", "dir": "ltr"},
+    "fr-FR": {"name": "Français", "dir": "ltr"},
+    "de-DE": {"name": "Deutsch", "dir": "ltr"},
+    "it": {"name": "Italiano", "dir": "ltr"},
+    "ja": {"name": "日本語", "dir": "ltr"},
+    "ko": {"name": "한국어", "dir": "ltr"},
+    "zh-Hans": {"name": "简体中文", "dir": "ltr"},
+    "zh-Hant": {"name": "繁體中文（台灣）", "dir": "ltr"},
+    "ru": {"name": "Русский", "dir": "ltr"},
+    "nl-NL": {"name": "Nederlands", "dir": "ltr"},
+    "ar": {"name": "العربية", "dir": "rtl"},
+    "he": {"name": "עברית", "dir": "rtl"},
+    "sv": {"name": "Svenska", "dir": "ltr"},
+    "da": {"name": "Dansk", "dir": "ltr"},
+    "fi": {"name": "Suomi", "dir": "ltr"},
+    "pl": {"name": "Polski", "dir": "ltr"},
+    "tr": {"name": "Türkçe", "dir": "ltr"},
+    "hi": {"name": "हिन्दी", "dir": "ltr"},
+    "th": {"name": "ไทย", "dir": "ltr"},
+    "my": {"name": "မြန်မာ", "dir": "ltr"}
+  }
+}

@@ -1,5 +1,6 @@
 // Go through words one by one: is this what it says, and are the letters split in the right places?
 
+import { reason as localizedReason, t } from "../i18n.js";
 import { api, urls } from "../api.js";
 import { deleteWithUndo, finishDeletes } from "../delete-word.js";
 import { clamp, h, replace } from "../dom.js";
@@ -10,9 +11,9 @@ import { announce, button, field, linkButton, pageHead, toast, whileBusy } from 
 
 const PAGE = 200;
 const DOUBLE_TAP_MS = 300;
-const USE = "Use this word";
-export const HOW_TO_CHECK = "Each line must pass between two letters. Drag the dot under a line to move it. "
-  + "If a letter is cut off, or there is a piece of another word, delete the word.";
+const USE = t("Use this word");
+export const HOW_TO_CHECK = t("Each line must pass between two letters. Drag the dot under a line to move it. ")
+  + t("If a letter is cut off, or there is a piece of another word, delete the word.");
 const USUAL = "Check where the letters split."; // why nearly every word is here, and what the help already says
 
 /** All of them at once: confirming a word takes it off the server's list, which would shift later pages. */
@@ -43,11 +44,11 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     oninput: () => { retype(); },
     onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirm(); } },
   });
-  const text = field("This says", input);
+  const text = field(t("This says"), input);
   const good = button(USE, { kind: "primary", onclick: () => confirm() });
-  const remove = button("Delete word", { onclick: () => removeWord() });
-  const previous = button("Previous", { onclick: () => show(position - 1) });
-  const skip = button("Skip", { onclick: () => show(position + 1) });
+  const remove = button(t("Delete word"), { onclick: () => removeWord() });
+  const previous = button(t("Previous"), { onclick: () => show(position - 1) });
+  const skip = button(t("Skip"), { onclick: () => show(position + 1) });
 
   const working = h("div", { class: "check" },
     h("div", { class: "check-head" }, progress, h("div", { class: "actions" }, previous, skip)),
@@ -55,7 +56,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     reason, stage, text,
     h("div", { class: "actions sticky-actions" }, good, remove));
   const el = h("div", { class: "page" },
-    pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }), working);
+    pageHead(letter ? t("Words with {letter}", { letter: charName(letter) }) : t("Check words"), { back }), working);
 
   function show(index) {
     position = index;
@@ -64,17 +65,17 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
       return;
     }
     const word = words[position];
-    if (!working.isConnected) replace(el, pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }), working);
+    if (!working.isConnected) replace(el, pageHead(letter ? t("Words with {letter}", { letter: charName(letter) }) : t("Check words"), { back }), working);
     open(word);
-    progress.textContent = `${position + 1} of ${words.length}`;
+    progress.textContent = t("{current} of {total}", { current: position + 1, total: words.length });
     previous.disabled = position === 0;
-    announce(`${word.text}, ${position + 1} of ${words.length}`);
+    announce(t("{word}, {current} of {total}", { word: word.text, current: position + 1, total: words.length }));
     for (const ahead of words.slice(position + 1, position + 3)) new Image().src = urls.ink(id, ahead.id);
   }
 
   function open(word) {
     shownAt = Date.now();
-    reason.textContent = word.status === "review" && word.reason !== USUAL ? word.reason : "";
+    reason.textContent = word.status === "review" && word.reason !== USUAL ? localizedReason(word.reason) : "";
     input.value = word.text;
     text.showError("");
     replace(good, USE);
@@ -90,7 +91,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     text.showError("");
     const fits = [...typed()].length === editor.letters.length;
     if (fits) editor.relabel(typed());
-    replace(good, fits || !typed() ? USE : "Find its letters again");
+    replace(good, fits || !typed() ? USE : t("Find its letters again"));
   }
 
   /**
@@ -102,16 +103,16 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     const now = typed();
     if (!word || !now || [...now].length === [...word.text].length) return true;
     if (/\s/.test(now)) {
-      text.showError("Check one word at a time, without spaces.");
+      text.showError(t("Check one word at a time, without spaces."));
       return false;
     }
     try {
-      const updated = await whileBusy(good, "Splitting", () => api.saveWord(id, word.id, { text: now }));
+      const updated = await whileBusy(good, t("Splitting"), () => api.saveWord(id, word.id, { text: now }));
       if (!updated) return false;
       words[words.indexOf(word)] = updated;
       if (words[position] === updated) {
         open(updated);
-        reason.textContent = "Saved. The lines have moved, so check them.";
+        reason.textContent = t("Saved. The lines have moved, so check them.");
       }
       return true;
     } catch (error) {
@@ -127,7 +128,7 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     const word = words[position];
     const now = typed();
     if (!now) {
-      text.showError("Type the word this ink says, or delete it.");
+      text.showError(t("Type the word this ink says, or delete it."));
       return;
     }
     if ([...now].length !== [...word.text].length) {
@@ -144,9 +145,9 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
     try {
       words[at] = await api.saveWord(id, word.id, Object.keys(changes).length ? changes : { status: "ok" });
     } catch (error) {
-      words[at] = { ...words[at], status: "review", reason: `Not saved. ${error.message}` };
-      toast(`\u201c${now}\u201d wasn\u2019t saved. ${error.message}`, {
-        stay: true, action: { label: "Go back to it", run: () => show(words.findIndex((w) => w.id === word.id)) },
+      words[at] = { ...words[at], status: "review", reason: t("Not saved. {error}", { error: error.message }) };
+      toast(t("“{word}” wasn’t saved. {error}", { word: now, error: error.message }), {
+        stay: true, action: { label: t("Go back to it"), run: () => show(words.findIndex((w) => w.id === word.id)) },
       });
     }
   }
@@ -164,20 +165,20 @@ export async function checkView({ id }, { letter = "", word: startAt = "" }) {
   async function finished() {
     const left = words.filter((w) => w.status === "review").length;
     const lead = !words.length
-      ? "There is nothing to check."
-      : left ? `${count(left, "word")} skipped. They won\u2019t be used until they are checked.` : "There is nothing left to check.";
-    replace(el, pageHead(letter ? `Words with ${charName(letter)}` : "Check words", { back }),
+      ? t("There is nothing to check.")
+      : left ? t("{words} skipped. They won’t be used until they are checked.", { words: count(left, "word") }) : t("There is nothing left to check.");
+    replace(el, pageHead(letter ? t("Words with {letter}", { letter: charName(letter) }) : t("Check words"), { back }),
       h("p", { class: "lead" }, lead),
       h("div", { class: "actions" },
-        left ? button("Go back to them", { kind: "primary", onclick: () => show(words.findIndex((w) => w.status === "review")) })
+        left ? button(t("Go back to them"), { kind: "primary", onclick: () => show(words.findIndex((w) => w.status === "review")) })
           : isUsable(hand) && linkButton("Make a page", `${link("write")}?hand=${encodeURIComponent(id)}`, { kind: "primary" }),
-        linkButton(`Back to ${hand.name}`, link("hands", id))));
+        linkButton(t("Back to {name}", { name: hand.name }), link("hands", id))));
     el.querySelector("h1").focus();
   }
 
   show(clamp(position, 0, words.length));
   return {
-    title: "Check words",
+    title: t("Check words"),
     el,
     leave: () => { finishDeletes(); },
   };

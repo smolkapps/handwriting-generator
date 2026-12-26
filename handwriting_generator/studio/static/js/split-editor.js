@@ -1,6 +1,7 @@
 // One word's ink with the lines that split it into letters. Lines lean with the
 // writing: at height y a split sits at x = cut + slant * (baseline - y).
 
+import { t } from "./i18n.js";
 import { urls } from "./api.js";
 import { clamp, h, setStyle, svg } from "./dom.js";
 
@@ -30,7 +31,7 @@ export class SplitEditor {
     this.labels = h("div", { class: "split-letters", "aria-hidden": "true" });
     this.handles = h("div", { class: "split-handles" });
     this.el = h("div", {
-      class: "split-editor", role: "group", "aria-label": "Where the letters split",
+      class: "split-editor", role: "group", "aria-label": t("Where the letters split"),
       onpointerdown: (e) => this.grab(e),
     }, this.drawing, this.handles, this.labels);
     setStyle(this.el, { "--w": String(this.width), "--h": String(word.h) });
@@ -42,7 +43,7 @@ export class SplitEditor {
     this.labels.replaceChildren(...this.letters.map((c) => h("span", {}, c)));
     this.handles.replaceChildren(...this.inner().map((i) => h("button", {
       type: "button", class: "split-handle", role: "slider", "aria-orientation": "horizontal",
-      "aria-label": `Split between ${this.letters[i - 1]} and ${this.letters[i]}`,
+      "aria-label": t("Split between {first} and {second}", { first: this.letters[i - 1], second: this.letters[i] }),
       onkeydown: (e) => this.key(e, i),
       onfocus: () => this.highlight(i),
       onblur: () => this.highlight(0),

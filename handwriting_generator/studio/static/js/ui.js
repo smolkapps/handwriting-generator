@@ -1,5 +1,6 @@
 // Shared interface pieces: buttons, fields, dialogs, messages.
 
+import { t } from "./i18n.js";
 import { add, h, replace, svg, uid } from "./dom.js";
 import { isAbort } from "./api.js";
 
@@ -47,9 +48,9 @@ export function pageHead(title, { back, actions } = {}) {
     h("div", { class: "page-title" }, h("h1", { tabindex: "-1" }, title), actions));
 }
 
-export const loading = (text = "Loading") => h("p", { class: "loading muted", role: "status" }, text);
+export const loading = (text = t("Loading")) => h("p", { class: "loading muted", role: "status" }, text);
 
-export function problem(error, retry, label = "Try again") {
+export function problem(error, retry, label = t("Try again")) {
   return h("div", { class: "problem", role: "alert" },
     h("p", {}, error.message),
     retry && button(label, { onclick: retry }));
@@ -59,6 +60,7 @@ export function problem(error, retry, label = "Try again") {
 
 export function field(label, input, { hint, after } = {}) {
   input.id ||= uid("field");
+  if (input.type === "text" && !input.hasAttribute("dir")) input.dir = "auto";
   const error = h("p", { class: "field-error", id: `${input.id}-error`, role: "alert", hidden: true });
   const describedBy = [`${input.id}-error`];
   const note = hint && h("p", { class: "hint", id: `${input.id}-hint` }, hint);
@@ -125,7 +127,7 @@ export function openDialog(title, content, { actions = [], className = "", onclo
   const el = h("dialog", { class: `dialog ${className}`, "aria-labelledby": heading.id },
     h("div", { class: "dialog-body" },
       h("div", { class: "dialog-head" }, heading,
-        h("button", { type: "button", class: "close", "aria-label": "Close", onclick: () => el.close() },
+        h("button", { type: "button", class: "close", "aria-label": t("Close"), onclick: () => el.close() },
           svg("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, svg("path", { d: "m5 5 10 10M15 5 5 15" })))),
       content,
       actions.length > 0 && h("div", { class: "actions" }, actions)));
@@ -153,7 +155,7 @@ export function confirmDialog({ title, text, confirm, danger = false, extra = []
           kind: danger ? "danger" : "primary",
           onclick: () => { answer = true; el.close(); },
         }),
-        button("Cancel", { onclick: () => el.close() }),
+        button(t("Cancel"), { onclick: () => el.close() }),
         extra,
       ],
     });
@@ -179,7 +181,7 @@ export function toast(text, { action, stay = false } = {}) {
       type: "button", class: "btn quiet",
       onclick: () => { close(); action.run(); },
     }, action.label),
-    stay && h("button", { type: "button", class: "btn quiet", onclick: close }, "Dismiss"));
+    stay && h("button", { type: "button", class: "btn quiet", onclick: close }, t("Dismiss")));
   replace(region, el);
   region.dataset.stay = stay ? "yes" : "";
   if (!stay) toastTimer = setTimeout(close, action ? 8000 : 5000);

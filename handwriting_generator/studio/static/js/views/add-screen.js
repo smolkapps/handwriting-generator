@@ -1,5 +1,6 @@
 // Write prompted words on the screen, one at a time.
 
+import { reason, t } from "../i18n.js";
 import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { count, isUsable, missingGroups } from "../handwriting.js";
@@ -31,22 +32,22 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
 
   const word = h("p", { class: "prompt-word" });
   const note = h("div", { class: "prompt-note" });
-  const undo = button("Undo", { onclick: () => canvas.undo() });
-  const clear = button("Clear", { onclick: () => canvas.clear() });
-  const skip = button("Skip", { onclick: () => { passed.add(current.text); canvas.clear(); showProgress(); advance(); } });
-  const next = button("Next", { kind: "primary", onclick: finishWord });
+  const undo = button(t("Undo"), { onclick: () => canvas.undo() });
+  const clear = button(t("Clear"), { onclick: () => canvas.clear() });
+  const skip = button(t("Skip"), { onclick: () => { passed.add(current.text); canvas.clear(); showProgress(); advance(); } });
+  const next = button(t("Next"), { kind: "primary", onclick: finishWord });
   const ignored = h("p", { class: "touch-note" });
   const progress = h("p", { class: "muted" });
   const status = h("div", { class: "save-status" });
   const missing = h("div", { class: "missing" });
   const strip = h("ul", { class: "ink-strip" });
-  const done = button("Done", { onclick: finish });
+  const done = button(t("Done"), { onclick: finish });
 
   const canvas = new InkCanvas({
     onChange: updateControls,
     onIgnoredTouch: () => {
       if (ignored.childNodes.length) return;
-      replace(ignored, "Touch is off because you used a pencil. ", button("Write with a finger", {
+      replace(ignored, t("Touch is off because you used a pencil."), " ", button(t("Write with a finger"), {
         kind: "quiet", onclick: () => { canvas.allowTouch(); replace(ignored); },
       }));
     },
@@ -97,17 +98,23 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   }
 
   function showPrompt() {
-    canvas.live.setAttribute("aria-label", current ? `Write \u201c${current.text}\u201d here` : "Writing area");
+    canvas.live.setAttribute("aria-label", current ? t("Write “{word}” here", { word: current.text }) : t("Writing area"));
     if (current) {
       word.textContent = current.text;
-      note.textContent = `${current.reason ? `Not learned. ${current.reason} ` : ""}${howToWrite()}`;
-      announce(`Write ${current.text}`);
+      word.lang = "en";
+      word.dir = "ltr";
+      note.textContent = current.reason
+        ? t("Not learned. {reason} {instruction}", { reason: reason(current.reason), instruction: howToWrite() })
+        : howToWrite();
+      announce(t("Write {word}", { word: current.text }));
     } else if (noMore) {
-      word.textContent = "All done";
-      note.textContent = "There are no more words to write.";
+      word.textContent = t("All done");
+      word.removeAttribute("lang");
+      word.removeAttribute("dir");
+      note.textContent = t("There are no more words to write.");
     } else {
       word.textContent = "\u00a0";
-      note.textContent = "Getting the next word";
+      note.textContent = t("Getting the next word");
     }
     updateControls();
   }
@@ -115,12 +122,13 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   /** Says outright that the big word is the one to copy, which "write it" left open. */
   function howToWrite() {
     if (needed.length && !needed.some((text) => !passed.has(text) || current.text === text)) {
-      return "Those were all the words for your page. Press Done, or write this one too.";
+      return t("Those were all the words for your page. Press Done, or write this one too.");
     }
-    const joined = hand.style === "cursive" ? " with the letters joined" : "";
-    return hand.writer
-      ? `Ask ${hand.writer} to write this word in the box${joined}.`
-      : `Write this word in the box${joined}, the way you normally write.`;
+    if (hand.style === "cursive") return hand.writer
+      ? t("Ask {name} to write this word in the box with the letters joined.", { name: hand.writer })
+      : t("Write this word in the box with the letters joined, the way you normally write.");
+    return hand.writer ? t("Ask {name} to write this word in the box.", { name: hand.writer })
+      : t("Write this word in the box, the way you normally write.");
   }
 
   // -- saving -------------------------------------------------------------------------
@@ -157,10 +165,10 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
     else delete status.dataset.said;
     if (said) {
       replace(status, h("div", { class: "problem", role: "alert" },
-        h("p", {}, `${count(waiting, "word")} not saved yet. ${queue.trouble.message}${
-          queue.kept ? " They are kept on this device." : ""}`),
-        button("Try again", { onclick: () => queue.retry() }),
-        !queue.error.temporary && button("Discard", { kind: "quiet", onclick: discard })));
+        h("p", {}, t("{words} not saved yet. {error}", { words: count(waiting, "word"), error: queue.trouble.message }),
+          queue.kept ? ` ${t("They are kept on this device.")}` : ""),
+        button(t("Try again"), { onclick: () => queue.retry() }),
+        !queue.error.temporary && button(t("Discard"), { kind: "quiet", onclick: discard })));
     } else replace(status);
   }
 
@@ -174,9 +182,9 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   function showWritten() {
     replace(strip, written.slice(0, 24).map((entry) => h("li", {}, h("button", {
       type: "button", class: `written ${entry.status}`,
-      "aria-label": `${entry.item.text}${entry.status === "skipped" ? ", not learned" : ""}`,
+      "aria-label": entry.status === "skipped" ? t("{word}, not learned", { word: entry.item.text }) : entry.item.text,
       onclick: () => openWritten(entry),
-    }, thumbnail(entry.item, 16), entry.status === "skipped" && h("span", { class: "written-note" }, "Not learned")))));
+    }, thumbnail(entry.item, 16), entry.status === "skipped" && h("span", { class: "written-note" }, t("Not learned"))))));
     done.hidden = written.length === 0;
   }
 
@@ -184,13 +192,13 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   function showProgress() {
     if (needed.length) {
       const learned = needed.filter((text) => written.some((w) => w.item.text === text && w.status !== "skipped"));
-      progress.textContent = `${learned.length} of ${count(needed.length, "word")} for your page.`;
+      progress.textContent = t("{count} of {words} for your page.", { count: learned.length, words: count(needed.length, "word") });
       return;
     }
     const enough = hand.words >= GOOD_START && isUsable(hand);
     progress.textContent = enough
-      ? `${count(hand.words, "word")} learned. That is enough to start.`
-      : `${count(hand.words, "word")} learned. About ${hand.words < GOOD_START ? GOOD_START : hand.words + 5} is enough to start.`;
+      ? t("{words} learned. That is enough to start.", { words: count(hand.words, "word") })
+      : t("{words} learned. About {target} is enough to start.", { words: count(hand.words, "word"), target: hand.words < GOOD_START ? GOOD_START : hand.words + 5 });
   }
 
   /** The part of a long word that has a letter still missing, short enough for this screen. */
@@ -206,10 +214,10 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   function openWritten(entry) {
     const dialog = openDialog(entry.item.text, [
       h("div", { class: "written-large" }, thumbnail(entry.item, 32)),
-      entry.status === "skipped" && h("p", {}, `Not learned. ${entry.reason} You will be asked for this word again.`),
-      entry.status === "saving" && h("p", {}, "Not saved yet."),
+      entry.status === "skipped" && h("p", {}, t("Not learned. {reason} You will be asked for this word again.", { reason: reason(entry.reason) })),
+      entry.status === "saving" && h("p", {}, t("Not saved yet.")),
     ], {
-      actions: entry.status === "saved" ? [button("Delete this word", {
+      actions: entry.status === "saved" ? [button(t("Delete this word"), {
         kind: "danger",
         onclick: async () => {
           dialog.close();
@@ -221,7 +229,7 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
             hand = { ...hand, ...await api.hand(hand.id) };
             showWritten();
             showMissing();
-            toast(`Deleted \u201c${entry.item.text}\u201d.`);
+            toast(t("Deleted “{word}”.", { word: entry.item.text }));
           } catch (error) {
             toastError(error);
           }
@@ -234,12 +242,12 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
     showProgress();
     const groups = missingGroups(hand);
     if (!groups.length) {
-      replace(missing, h("p", {}, "Every letter, number and mark has been learned."));
+      replace(missing, h("p", {}, t("Every letter, number and mark has been learned.")));
       return;
     }
     replace(missing,
-      h("h2", {}, "Not written yet"),
-      h("p", { class: "muted" }, "Pages use a built-in style for these until you write them."),
+      h("h2", {}, t("Not written yet")),
+      h("p", { class: "muted" }, t("Pages use a built-in style for these until you write them.")),
       h("dl", {}, groups.map(([name, letters]) => h("div", {},
         h("dt", { class: "muted" }, name), h("dd", {}, letters.join(" "))))));
   }
@@ -247,10 +255,10 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
   async function finish() {
     if (!canvas.empty && current) finishWord();
     done.setAttribute("aria-disabled", "true");
-    replace(done, "Saving");
+    replace(done, t("Saving"));
     const saved = await queue.settled();
     done.removeAttribute("aria-disabled");
-    replace(done, "Done");
+    replace(done, t("Done"));
     if (!saved || !el.isConnected) return;
     const stillSkipped = written.filter((w) => w.status === "skipped"
       && !written.some((o) => o.status === "saved" && o.item.text === w.item.text));
@@ -275,7 +283,7 @@ export async function screenWriting({ hand: opened, wanted = [], showResult }) {
 
   // -- page ----------------------------------------------------------------------------
 
-  const el = h("section", { class: `screen-writing ${hand.side === "left" ? "left-handed" : ""}`, "aria-label": "Write on this screen" },
+  const el = h("section", { class: `screen-writing ${hand.side === "left" ? "left-handed" : ""}`, "aria-label": t("Write on this screen") },
     h("div", { class: "writing-area" },
       h("div", { class: "prompt" }, word, note),
       h("div", { class: "writing-controls" }, h("div", { class: "actions" }, undo, clear, skip), next),

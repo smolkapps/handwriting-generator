@@ -1,9 +1,10 @@
 // Type something and get it on a page in a chosen handwriting.
 
+import { locale, number, t } from "../i18n.js";
 import { api } from "../api.js";
 import { h, replace, setStyle } from "../dom.js";
 import {
-  canBeDrawn, canBeLearned, charName, facts, isUsable, notLearned, specimen, wordsToWrite,
+  count, canBeDrawn, canBeLearned, charName, facts, isUsable, notLearned, specimen, wordsToWrite,
 } from "../handwriting.js";
 import { PagePreview } from "../page-preview.js";
 import { link } from "../router.js";
@@ -14,18 +15,18 @@ import {
 } from "../ui.js";
 
 const PAGES = [
-  ["letter", "US Letter"], ["a4", "A4"], ["a5", "A5"], ["card-4x6", "Card, 6 \u00d7 4 in, wide"],
-  ["card-5x7", "Card, 5 \u00d7 7 in, tall"], ["auto", "One long page"],
+  ["letter", t("US Letter")], ["a4", "A4"], ["a5", "A5"], ["card-4x6", t("Card, 6 \u00d7 4 in, wide")],
+  ["card-5x7", t("Card, 5 \u00d7 7 in, tall")], ["auto", t("One long page")],
 ];
-const PAPERS = [["plain", "Plain"], ["lined", "Lined"], ["grid", "Grid"], ["cream", "Cream"]];
+const PAPERS = [["plain", t("Plain")], ["lined", t("Lined")], ["grid", t("Grid")], ["cream", t("Cream")]];
 const INKS = [
-  ["#1b2a6b", "Blue-black"], ["#1a1a1c", "Black"], ["#1f4fc4", "Blue"], ["#1d5c3f", "Green"], ["#a3222a", "Red"],
+  ["#1b2a6b", t("Blue-black")], ["#1a1a1c", t("Black")], ["#1f4fc4", t("Blue")], ["#1d5c3f", t("Green")], ["#a3222a", t("Red")],
 ];
 
 const usesLetterPaper = () => /-(US|CA|MX|PH|CL|CO)\b/i.test(navigator.language);
 const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
 const NATURAL = { size: 1, variation: 1, line_spacing: 1, margin: 1, transparent: false };
-const percent = (v) => (v === 1 ? "Natural" : `${Math.round(v * 100)}%`);
+const percent = (v) => (v === 1 ? t("Natural") : number(Math.round(v * 100) / 100, { style: "percent" }));
 
 export async function writeView(_, { hand: asked } = {}) {
   const hands = await api.hands();
@@ -43,7 +44,7 @@ export async function writeView(_, { hand: asked } = {}) {
   state.hand = hand?.id || null;
 
   const most = session.me.limits.text_chars;
-  const again = button("Change the letter shapes", { kind: "quiet", onclick: () => change({ seed: newSeed() }) });
+  const again = button(t("Change the letter shapes"), { kind: "quiet", onclick: () => change({ seed: newSeed() }) });
   const preview = new PagePreview(again);
   const remember = () => device.set("page", state);
   const draw = (now) => {
@@ -59,7 +60,7 @@ export async function writeView(_, { hand: asked } = {}) {
 
   const notice = h("div", { class: "text-notice", "aria-live": "polite" });
   const area = h("textarea", {
-    class: "main-text", rows: 9, value: state.text,
+    class: "main-text", dir: "auto", rows: 9, value: state.text,
     oninput: () => { change({ text: area.value }, false); showNotice(); },
   });
 
@@ -68,7 +69,8 @@ export async function writeView(_, { hand: asked } = {}) {
     const size = [...area.value].length;
     const names = (chars) => {
       const all = [...new Set(chars.map(charName))];
-      return `${all.slice(0, 12).join(", ")}${all.length > 12 ? ` and ${all.length - 12} more` : ""}`;
+      const list = new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(all.slice(0, 12));
+      return all.length > 12 ? t("{list} and {count} more", { list, count: all.length - 12 }) : list;
     };
     const gaps = hand ? notLearned(hand, area.value) : [];
     const borrowed = names(gaps.filter(canBeLearned));
@@ -79,17 +81,18 @@ export async function writeView(_, { hand: asked } = {}) {
     if (now === noticed) return; // screen readers would read it out again
     noticed = now;
     replace(notice,
-      !usable.length && h("p", {}, "This is a built-in style. ", h("a", { href: link("new") }, "Add your own handwriting")),
+      !usable.length && h("p", {}, t("This is a built-in style."), " ", h("a", { href: link("new") }, t("Add your own handwriting"))),
       size > most && h("p", { class: "field-error" },
-        `This is ${size.toLocaleString()} characters. The most that fits is ${most.toLocaleString()}.`),
+        t("This is {count} characters. The most that fits is {limit}.", { count: size, limit: most })),
       borrowed && h("p", { class: "gaps" },
-        h("span", {}, `Not in ${hand.name} yet: ${borrowed}. The page uses a built-in style for them.`),
-        hand.writer && wanted.length > 0 && h("a", { href: link("hands", hand.id, "add") }, "Add writing"),
+        h("span", {}, t("Not in {name} yet: {characters}. The page uses a built-in style for them.", { name: hand.name, characters: borrowed })),
+        hand.writer && wanted.length > 0 && h("a", { href: link("hands", hand.id, "add") }, t("Add writing")),
         !hand.writer && wanted.length > 0 && h("a", {
           href: `${link("hands", hand.id, "add", "screen")}?${new URLSearchParams({ words: wanted.join(" ") })}`,
-        }, `Write ${wanted.length === 1 ? "a word" : `${wanted.length} words`} to add them`)),
-      always && h("p", {}, `Always in the built-in style: ${always}.`),
-      lost && h("p", {}, `Left out because they can\u2019t be drawn: ${lost}.`));
+        }, wanted.length === 1 ? t("Write a word to add them")
+          : t("Write {words} to add them", { words: count(wanted.length, "word") }))),
+      always && h("p", {}, t("Always in the built-in style: {characters}.", { characters: always })),
+      lost && h("p", {}, t("Left out because they can’t be drawn: {characters}.", { characters: lost })));
   }
 
   // -- handwriting ------------------------------------------------------------------------
@@ -97,16 +100,16 @@ export async function writeView(_, { hand: asked } = {}) {
   const picker = h("button", { type: "button", class: "hand-picker", "aria-haspopup": "dialog", onclick: chooseHand });
 
   const handLabel = (one) => (one
-    ? [h("span", { class: "hand-ink" }, specimen(one, { size: "picker", alt: "" })), h("span", { class: "hand-name" }, one.name)]
-    : [h("span", { class: "hand-name" }, "Built-in handwriting")]);
+    ? [h("span", { class: "hand-ink" }, specimen(one, { size: "picker", alt: "" })), h("span", { class: "hand-name", dir: "auto" }, one.name)]
+    : [h("span", { class: "hand-name" }, t("Built-in handwriting"))]);
 
   function showHand() {
-    replace(picker, h("span", { class: "visually-hidden" }, "Handwriting: "), h("span", { class: "picker-hand" }, handLabel(hand)), chevron("right"));
+    replace(picker, h("span", { class: "visually-hidden" }, t("Handwriting:")), h("span", { class: "picker-hand" }, handLabel(hand)), chevron("right"));
   }
 
   function chooseHand() {
     const rows = [...usable, null];
-    const dialog = openDialog("Handwriting", h("ul", { class: "pick-list" }, rows.map((one) => h("li", {},
+    const dialog = openDialog(t("Handwriting"), h("ul", { class: "pick-list" }, rows.map((one) => h("li", {},
       h("button", {
         type: "button", class: "pick", "aria-pressed": String(one?.id === hand?.id),
         onclick: () => {
@@ -117,7 +120,7 @@ export async function writeView(_, { hand: asked } = {}) {
           dialog.close();
         },
       }, handLabel(one), one && h("span", { class: "muted" }, facts(one)))))),
-    { actions: [h("a", { class: "btn plain", href: link("new"), onclick: () => dialog.close() }, "New handwriting")] });
+    { actions: [h("a", { class: "btn plain", href: link("new"), onclick: () => dialog.close() }, t("New handwriting"))] });
   }
 
   // -- page settings ----------------------------------------------------------------------------
@@ -127,9 +130,9 @@ export async function writeView(_, { hand: asked } = {}) {
 
   function buildSettings() {
     const inkName = h("span", { class: "muted" });
-    const nameInk = () => { inkName.textContent = INKS.find(([v]) => v === state.ink)?.[1] || "Your own color"; };
+    const nameInk = () => { inkName.textContent = INKS.find(([v]) => v === state.ink)?.[1] || t("Your own color"); };
     const custom = h("input", {
-      type: "color", class: "color", "aria-label": "Another ink color", value: state.ink,
+      type: "color", class: "color", "aria-label": t("Another ink color"), value: state.ink,
       oninput: () => {
         inks.querySelectorAll("input[type=radio]").forEach((r) => { r.checked = false; });
         custom.parentElement.classList.add("chosen");
@@ -139,7 +142,7 @@ export async function writeView(_, { hand: asked } = {}) {
       },
     });
     const swatch = (color) => setStyle(h("span", { class: "swatch" }), { "--swatch": color });
-    const inks = choices("Ink", INKS.map(([value, label]) => [value, label, swatch(value)]), state.ink, (ink) => {
+    const inks = choices(t("Ink"), INKS.map(([value, label]) => [value, label, swatch(value)]), state.ink, (ink) => {
       custom.parentElement.classList.remove("chosen");
       change({ ink });
       nameInk();
@@ -158,16 +161,16 @@ export async function writeView(_, { hand: asked } = {}) {
       min, max, step: 0.05, value: state[key], describe: percent, onchange: (v) => change({ [key]: v }, false),
     });
     return [
-      field("Page size", page),
-      choices("Paper", PAPERS, state.paper, (paper) => change({ paper })),
+      field(t("Page size"), page),
+      choices(t("Paper"), PAPERS, state.paper, (paper) => change({ paper })),
       inks,
-      range("Writing size", "size", 0.5, 2.5),
-      range("Letter variation", "variation", 0, 2),
-      h("details", { class: "more" }, h("summary", {}, "More options"),
-        range("Line spacing", "line_spacing", 0.7, 2),
-        range("Margins", "margin", 0, 2),
-        h("div", { class: "check-field" }, clear, h("label", { for: "transparent" }, "Transparent background in PNG files")),
-        button("Reset size and spacing", {
+      range(t("Writing size"), "size", 0.5, 2.5),
+      range(t("Letter variation"), "variation", 0, 2),
+      h("details", { class: "more" }, h("summary", {}, t("More options")),
+        range(t("Line spacing"), "line_spacing", 0.7, 2),
+        range(t("Margins"), "margin", 0, 2),
+        h("div", { class: "check-field" }, clear, h("label", { for: "transparent" }, t("Transparent background in PNG files"))),
+        button(t("Reset size and spacing"), {
           onclick: () => { change({ ...NATURAL }); replace(settingsBody, buildSettings()); settingsBody.querySelector("details").open = true; },
         })),
     ];
@@ -186,9 +189,9 @@ export async function writeView(_, { hand: asked } = {}) {
     const btn = button(label, {
       kind,
       onclick: () => {
-        if (!state.text.trim()) { area.focus(); noticed = ""; replace(notice, h("p", {}, "Type something first.")); return undefined; }
+        if (!state.text.trim()) { area.focus(); noticed = ""; replace(notice, h("p", {}, t("Type something first."))); return undefined; }
         if ([...state.text].length > most) { area.focus(); return undefined; } // the notice under it says why
-        return whileBusy(btn, "Making it", async () => {
+        return whileBusy(btn, t("Making it"), async () => {
           try {
             await deliver(await makeFile(format));
           } catch (error) {
@@ -200,18 +203,18 @@ export async function writeView(_, { hand: asked } = {}) {
     return btn;
   };
   const sample = new File(["x"], "page.pdf", { type: "application/pdf" });
-  const png = fileButton("Download PNG", "png", (file) => saveFile(file, file.name));
+  const png = fileButton(t("Download PNG"), "png", (file) => saveFile(file, file.name));
   // A PDF has every page, but a PNG can only be one of them.
-  preview.onPages = (pages) => { replace(png, pages > 1 ? "Download this page as PNG" : "Download PNG"); };
+  preview.onPages = (pages) => { replace(png, pages > 1 ? t("Download this page as PNG") : t("Download PNG")); };
   const files = h("div", { class: "actions" },
-    fileButton("Download PDF", "pdf", (file) => saveFile(file, file.name), "primary"),
+    fileButton(t("Download PDF"), "pdf", (file) => saveFile(file, file.name), "primary"),
     png,
-    canShare(sample) && fileButton("Share", "pdf", offerShare));
+    canShare(sample) && fileButton(t("Share"), "pdf", offerShare));
 
   // -- page ---------------------------------------------------------------------------------------------
 
   const wide = matchMedia("(min-width: 760px) and (min-height: 501px)");
-  const settings = h("details", { class: "settings", open: wide.matches }, h("summary", {}, "Page, paper and ink"), settingsBody);
+  const settings = h("details", { class: "settings", open: wide.matches }, h("summary", {}, t("Page, paper and ink")), settingsBody);
   const onWide = () => { settings.open = wide.matches || settings.open; };
   wide.addEventListener("change", onWide);
 
@@ -220,17 +223,18 @@ export async function writeView(_, { hand: asked } = {}) {
   draw(true);
 
   return {
-    title: "Write",
+    title: t("Write"),
     // A keyboard is right there on a laptop; on a phone it would cover the screen.
     mounted: () => {
       if (matchMedia("(pointer: fine)").matches && !state.text) area.focus({ preventScroll: true });
-      if (gone) toast(`That handwriting isn\u2019t here any more. This page uses ${hand ? hand.name : "a built-in style"}.`);
+      if (gone) toast(hand ? t("That handwriting isn’t here any more. This page uses {name}.", { name: hand.name })
+        : t("That handwriting isn’t here any more. This page uses a built-in style."));
     },
     leave: () => { preview.destroy(); wide.removeEventListener("change", onWide); },
     el: h("div", { class: "write-page" },
-      h("h1", { class: "visually-hidden", tabindex: "-1" }, "Write"),
-      h("div", { class: "write-text" }, picker, field("Text", area), notice),
-      h("section", { class: "write-preview", "aria-label": "Preview" }, preview.el, files),
+      h("h1", { class: "visually-hidden", tabindex: "-1" }, t("Write")),
+      h("div", { class: "write-text" }, picker, field(t("Text"), area, { hint: t("Handwriting learning supports A–Z, digits 0–9, and common punctuation. Other scripts are not supported.") }), notice),
+      h("section", { class: "write-preview", "aria-label": t("Preview") }, preview.el, files),
       settings),
   };
 }

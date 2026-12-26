@@ -1,6 +1,7 @@
 // A surface to write one word on. Records what the pen did in CSS pixels and
 // draws it back with as little delay as the browser allows.
 
+import { t } from "./i18n.js";
 import { h, setStyle } from "./dom.js";
 
 const MAX_LETTERS = 12;
@@ -82,7 +83,7 @@ export class InkCanvas {
     this.lastPen = 0;
 
     this.base = h("canvas", { "aria-hidden": "true" });
-    this.live = h("canvas", { role: "img", "aria-label": "Writing area" });
+    this.live = h("canvas", { role: "img", "aria-label": t("Writing area") });
     this.baseLine = h("div", { class: "guide baseline" });
     this.xLine = h("div", { class: "guide x-line" });
     this.el = h("div", { class: "ink-canvas" }, this.xLine, this.baseLine, this.base, this.live);

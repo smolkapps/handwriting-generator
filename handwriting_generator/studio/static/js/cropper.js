@@ -1,5 +1,6 @@
 // Turn a photo and mark the part with writing in it.
 
+import { t } from "./i18n.js";
 import { clamp, h, setStyle } from "./dom.js";
 
 const SMALLEST = 0.08; // of the photo's width or height
@@ -24,8 +25,8 @@ export function turned(img, turn, crop) {
 
 // Which sides each handle moves: left, top, right, bottom.
 const HANDLES = [
-  ["top left corner", "nw", [1, 1, 0, 0]], ["top right corner", "ne", [0, 1, 1, 0]],
-  ["bottom right corner", "se", [0, 0, 1, 1]], ["bottom left corner", "sw", [1, 0, 0, 1]],
+  [t("top left corner"), "nw", [1, 1, 0, 0]], [t("top right corner"), "ne", [0, 1, 1, 0]],
+  [t("bottom right corner"), "se", [0, 0, 1, 1]], [t("bottom left corner"), "sw", [1, 0, 0, 1]],
 ];
 
 export class Cropper {
@@ -35,7 +36,7 @@ export class Cropper {
     this.box = crop ? [...crop] : [0, 0, 1, 1];
     this.onChange = onChange;
     this.frame = h("div", { class: "crop-box" }, HANDLES.map(([name, place, sides]) => h("button", {
-      type: "button", class: `crop-handle ${place}`, "aria-label": `Move ${name}`,
+      type: "button", class: `crop-handle ${place}`, "aria-label": t("Move {name}", { name }),
       onkeydown: (e) => this.key(e, sides),
       onpointerdown: (e) => this.drag(e, sides),
     })));
@@ -62,7 +63,7 @@ export class Cropper {
   draw() {
     const photo = turned(this.img, this.turn);
     photo.setAttribute("role", "img");
-    photo.setAttribute("aria-label", "Your photo");
+    photo.setAttribute("aria-label", t("Your photo"));
     setStyle(this.el, { "--shape": `${photo.width} / ${photo.height}`, "--ratio": String(photo.width / photo.height) });
     this.el.replaceChildren(h("div", { class: "crop-photo" }, photo, this.shade), this.frame);
     this.place();

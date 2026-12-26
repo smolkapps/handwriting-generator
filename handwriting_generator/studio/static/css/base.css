@@ -71,7 +71,7 @@ h1:focus, h2:focus { outline: none; }
   position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
 }
-.skip-link { position: absolute; left: 12px; top: -80px; z-index: 5; padding: 10px 14px; background: var(--surface); }
+.skip-link { position: absolute; inset-inline-start: 12px; top: -80px; z-index: 5; padding: 10px 14px; background: var(--surface); }
 .skip-link:focus { top: 12px; }
 
 /* Learned writing is black on transparent, and turns light on a dark screen. */
@@ -83,7 +83,8 @@ h1:focus, h2:focus { outline: none; }
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 56px;
+  min-block-size: 56px;
+  flex-wrap: wrap;
   padding: 0 var(--right) 0 var(--left);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
@@ -91,11 +92,11 @@ h1:focus, h2:focus { outline: none; }
 @supports (padding-top: env(safe-area-inset-top)) {
   #header { box-sizing: content-box; padding-top: env(safe-area-inset-top); }
 }
-.mark { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -8px; }
+.mark { display: grid; place-items: center; width: 44px; height: 44px; margin-inline-start: -8px; }
 .mark svg { width: 38px; height: 38px; fill: var(--accent); }
-#header nav { display: flex; align-self: stretch; gap: 4px; }
+#header nav { display: flex; align-self: stretch; gap: 4px; flex-wrap: wrap; }
 #header nav a {
-  display: flex; align-items: center; padding: 0 12px; text-decoration: none; color: var(--muted);
+  display: flex; align-items: center; min-block-size: 44px; padding: 0 12px; text-decoration: none; color: var(--muted);
   border-bottom: 2px solid transparent; margin-bottom: -1px;
 }
 #header nav a[aria-current] { color: var(--text); border-color: var(--accent); }
@@ -105,7 +106,7 @@ h1:focus, h2:focus { outline: none; }
 .page-head { margin-bottom: 20px; }
 .page-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
 .back {
-  display: inline-flex; align-items: center; min-height: 44px; margin: -14px 0 2px -6px; padding-right: 8px;
+  display: inline-flex; align-items: center; min-height: 44px; margin-block: -14px 2px; margin-inline-start: -6px; padding-inline-end: 8px;
   max-width: 100%; color: var(--muted); text-decoration: none;
 }
 .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -164,7 +165,7 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
   background: var(--surface); color: var(--text); font: inherit;
 }
 textarea { display: block; line-height: 1.5; resize: vertical; }
-select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 6px 6px; background-position: right 20px center, right 14px center; background-repeat: no-repeat; }
+select { appearance: none; -webkit-appearance: none; padding-inline-end: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%); background-size: 6px 6px; background-position: right 20px center, right 14px center; background-repeat: no-repeat; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); border-radius: var(--radius); }
 [aria-invalid="true"] { border-color: var(--danger); }
 
@@ -213,7 +214,7 @@ dialog > .toasts { inset: 16px 0 auto; padding-bottom: 0; }
 .dialog-body { display: grid; gap: 20px; padding: 20px 24px 24px; }
 .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .dialog-head h2 { padding-top: 8px; overflow-wrap: anywhere; }
-.close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; }
+.close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-inline-end: -12px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; }
 .close svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 
 @media (max-width: 599px) {
@@ -237,4 +238,29 @@ dialog > .toasts { inset: 16px 0 auto; padding-bottom: 0; }
 .notice button {
   min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px;
   background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-weight: 600; cursor: pointer;
+}
+
+/* The page and its controls follow the interface language. Image coordinates stay physical. */
+[dir="rtl"] .chevron { transform: scaleX(-1); }
+[dir="rtl"] select { background-position: left 14px center, left 20px center; }
+:lang(my), :lang(th) { line-height: 1.65; }
+input[type="email"], .phone-link code { direction: ltr; unicode-bidi: isolate; }
+
+.language { position: relative; margin-inline-start: auto; }
+.language summary { display: flex; align-items: center; gap: 6px; min-block-size: 44px; padding-inline: 8px; cursor: pointer; }
+.language summary::-webkit-details-marker { display: none; }
+.language summary::after { margin-inline-start: 4px; }
+.language ul {
+  position: absolute; inset-inline-end: 0; inset-block-start: 100%; z-index: 6;
+  max-block-size: min(62dvh, 360px); overflow: auto; min-inline-size: 170px;
+  max-inline-size: calc(100vw - 40px); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); box-shadow: 0 6px 22px rgb(0 0 0 / 14%);
+}
+.language a { display: block; min-block-size: 44px; padding: 9px 12px; color: var(--text); }
+.language a[aria-current] { background: var(--accent-tint); font-weight: 650; }
+
+@media (max-width: 560px) {
+  #header { gap: 0 6px; }
+  #header nav a { padding-inline: 6px; }
+  #header .mark { flex: none; }
 }

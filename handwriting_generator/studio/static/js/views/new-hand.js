@@ -1,5 +1,6 @@
 // Create a handwriting: whose it is, which hand, which style.
 
+import { t } from "../i18n.js";
 import { api } from "../api.js";
 import { freeName, suggestName } from "../handwriting.js";
 import { h } from "../dom.js";
@@ -24,7 +25,7 @@ export function newHandPage(hands) {
   });
   const suggest = () => {
     if (!nameIsTheirs) {
-      const writer = answers.mine ? "" : answers.writer.trim() || "Someone";
+      const writer = answers.mine ? "" : answers.writer.trim() || t("Someone");
       nameInput.value = suggestName({ ...answers, writer }, taken);
     }
   };
@@ -32,10 +33,10 @@ export function newHandPage(hands) {
     type: "text", maxlength: 80, autocomplete: "off", autocapitalize: "words",
     oninput: () => { answers.writer = writerInput.value; suggest(); },
   });
-  const writer = field("Their name", writerInput);
+  const writer = field(t("Their name"), writerInput);
   writer.hidden = true;
-  const name = field("Name for this handwriting", nameInput);
-  const submit = button("Create handwriting", { kind: "primary", type: "submit" });
+  const name = field(t("Name for this handwriting"), nameInput);
+  const submit = button(t("Create handwriting"), { kind: "primary", type: "submit" });
 
   const answer = (key) => (value) => {
     answers[key] = value;
@@ -52,10 +53,10 @@ export function newHandPage(hands) {
       if (created) return undefined;
       writer.showError("");
       name.showError("");
-      if (!answers.mine && !answers.writer.trim()) return writer.showError("Enter their name.");
-      if (!nameInput.value.trim()) return name.showError("Enter a name.");
-      if (taken.includes(nameInput.value.trim())) return name.showError("You already have a handwriting with this name. Choose another name.");
-      return whileBusy(submit, "Creating", async () => {
+      if (!answers.mine && !answers.writer.trim()) return writer.showError(t("Enter their name."));
+      if (!nameInput.value.trim()) return name.showError(t("Enter a name."));
+      if (taken.includes(nameInput.value.trim())) return name.showError(t("You already have a handwriting with this name. Choose another name."));
+      return whileBusy(submit, t("Creating"), async () => {
         try {
           const hand = await api.createHand({
             name: nameInput.value, writer: answers.mine ? "" : answers.writer.trim(),
@@ -69,18 +70,18 @@ export function newHandPage(hands) {
       });
     },
   },
-  choices("Whose handwriting is it?", [[true, "Mine"], [false, "Someone else\u2019s"]], true, answer("mine")),
+  choices(t("Whose handwriting is it?"), [[true, t("Mine")], [false, t("Someone else\u2019s")]], true, answer("mine")),
   writer,
-  choices("Which hand do they write with?", [["right", "Right"], ["left", "Left"]], "right", answer("side")),
-  choices("Are the letters joined?", [
-    ["print", "No (print)"], ["cursive", "Yes (cursive)"], ["mixed", "Some are"], ["", "Not sure"],
+  choices(t("Which hand do they write with?"), [["right", t("Right")], ["left", t("Left")]], "right", answer("side")),
+  choices(t("Are the letters joined?"), [
+    ["print", t("No (print)")], ["cursive", t("Yes (cursive)")], ["mixed", t("Some are")], ["", t("Not sure")],
   ], null, answer("style")),
   name,
   h("div", { class: "actions" }, submit));
 
   const sideLegend = form.querySelectorAll("legend")[1];
   const wordSide = () => {
-    sideLegend.textContent = answers.mine ? "Which hand do you write with?" : "Which hand do they write with?";
+    sideLegend.textContent = answers.mine ? t("Which hand do you write with?") : t("Which hand do they write with?");
   };
   form.addEventListener("change", wordSide);
   wordSide();
@@ -88,22 +89,23 @@ export function newHandPage(hands) {
 
   const first = hands.length === 0;
   return {
-    title: "New handwriting",
+    title: t("New handwriting"),
     el: h("div", { class: "page narrow" },
-      pageHead("New handwriting", { back: !first && { label: "Handwritings", href: link("hands") } }),
+      pageHead(t("New handwriting"), { back: !first && { label: t("Handwritings"), href: link("hands") } }),
       first && h("p", { class: "lead" },
-        "First, write some words by hand, so this app can learn your letters. Then type anything, and it makes a page in your handwriting."),
+        t("First, write a few words by hand. Then type new text to make a page in your handwriting.")),
+      h("p", { class: "hint" }, t("Handwriting learning supports A–Z, digits 0–9, and common punctuation. Other scripts are not supported.")),
       form,
       keptDetails(),
       h("div", { class: "aside-action" },
-        h("p", { class: "muted" }, "If you saved a handwriting with Export, you can bring it back."),
+        h("p", { class: "muted" }, t("If you saved a handwriting with Export, you can bring it back.")),
         importPicker(taken))),
   };
 }
 
 /** `taken` are the names in use, so a second copy can be told from the first. */
 export function importPicker(taken) {
-  const picker = filePicker("Import a file", {
+  const picker = filePicker(t("Import a file"), {
     accept: ".zip,application/zip",
     kind: "plain",
     onpick: async (file) => {
@@ -112,7 +114,7 @@ export function importPicker(taken) {
         const name = freeName(hand.name, taken);
         if (name !== hand.name) {
           await api.updateHand(hand.id, { name });
-          toast(`You already have \u201c${hand.name}\u201d, so this copy is called \u201c${name}\u201d.`);
+          toast(t("You already have “{original}”, so this copy is called “{name}”.", { original: hand.name, name }));
         }
         if (picker.isConnected) go(link("hands", hand.id));
       } catch (error) {

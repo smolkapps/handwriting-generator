@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from handwriting_generator.studio.site import LANGUAGES
+
 from .studio_support import (
     CASES, HOME, NAMES_NOTHING, NOBODYS, PASSWORD, SIGNED_OUT, Person, browser, make_studio, names_used, route_table,
     send,
@@ -25,10 +27,16 @@ def studio(tmp_path):
 def test_every_route_is_covered(studio):
     table = route_table(studio.app)
     assert {c for c in table if c[1].startswith("/api/")} == set(CASES)
-    # Anything else must be a page, not a way to data. Add to this list deliberately.
+    # Public localization routes may only serve the declared pages and their metadata.
+    public = {"/index.html", "/index.json", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt"}
+    for code in LANGUAGES:
+        public.add(f"/{code}/manifest.webmanifest")
+        for page in ("", "support/", "privacy/"):
+            prefix = f"/{code}/{page}"
+            public.update((prefix, prefix + "index.json"))
     assert {c for c in table if not c[1].startswith("/api/")} == {
         ("GET", "/"), ("GET", "/link.js"), ("GET", "/link/{token}"), ("POST", "/link/{token}"),
-    }
+    } | {("GET", address) for address in public}
     assert {c for c in CASES if not names_used(c)} == NAMES_NOTHING
 
 

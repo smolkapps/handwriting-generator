@@ -1,5 +1,6 @@
 // Start up, the frame around every screen, and moving between screens.
 
+import { languages, locale, t } from "./i18n.js";
 import { ApiError, api, isAbort, onSignedOut } from "./api.js";
 import { finishDeletes } from "./delete-word.js";
 import { h, replace, svg } from "./dom.js";
@@ -18,7 +19,7 @@ import { joinView, resetView, signInForm } from "./views/sign-in.js";
 import { writeView } from "./views/write.js";
 import { MARK } from "./mark.js";
 
-const APP = "Handwriting";
+const APP = t("Handwriting");
 const SHOW_LOADING_MS = 250;
 const PUBLIC = new Set([joinView, resetView]);
 
@@ -46,16 +47,28 @@ async function homeView() {
   return { redirect: hands.some(isUsable) ? link("write") : link("hands") };
 }
 
+function languageMenu() {
+  return h("details", { class: "language" },
+    h("summary", { "aria-label": t("Language"), title: t("Language") }, h("span", { "aria-hidden": "true" }, "🌐")),
+    h("ul", {}, Object.entries(languages).map(([code, data]) => h("li", {}, h("a", {
+      href: `/?lang=${code}${location.hash}`, lang: code, dir: data.dir,
+      "aria-current": code === locale ? "true" : null,
+    }, data.name))),
+    h("li", {}, h("a", { href: `/${locale}/support/` }, t("Support"))),
+    h("li", {}, h("a", { href: `/${locale}/privacy/` }, t("Privacy")))));
+}
+
 function drawHeader() {
   const { path } = currentRoute();
   const tab = (label, href, here) => h("a", { href, "aria-current": here ? "page" : null }, label);
   replace(header,
     h("a", { class: "mark", href: "#/", "aria-label": APP },
       svg("svg", { viewBox: "0 0 64 64", "aria-hidden": "true" }, svg("path", { d: MARK }))),
-    session.me?.account && h("nav", { "aria-label": "Main" },
-      tab("Write", link("write"), path === "write"),
-      tab("Handwritings", link("hands"), path.startsWith("hands") || path === "new"),
-      inAccountsMode() && tab("Account", link("account"), path === "account")));
+    session.me?.account && h("nav", { "aria-label": t("Main") },
+      tab(t("Write"), link("write"), path === "write"),
+      tab(t("Handwritings"), link("hands"), path.startsWith("hands") || path === "new"),
+      inAccountsMode() && tab(t("Account"), link("account"), path === "account")),
+    languageMenu());
 }
 
 async function render({ first = false } = {}) {
@@ -115,9 +128,9 @@ function leave() {
 }
 
 const missingPage = () => ({
-  title: "Page not found",
-  el: h("div", { class: "page narrow" }, pageHead("Page not found"),
-    h("div", { class: "actions" }, linkButton("Go to handwritings", link("hands"), { kind: "primary" }))),
+  title: t("Page not found"),
+  el: h("div", { class: "page narrow" }, pageHead(t("Page not found")),
+    h("div", { class: "actions" }, linkButton(t("Go to handwritings"), link("hands"), { kind: "primary" }))),
 });
 
 function errorPage(error) {
@@ -125,14 +138,14 @@ function errorPage(error) {
   const retry = () => render();
   // The browser saying it is online doesn't mean the site can be reached yet, so ask the site itself.
   const waiting = error.code === "offline" && setInterval(() => api.me().then(retry, () => { /* still away */ }), 6000);
-  const shown = error instanceof ApiError ? error : new Error("Something went wrong on this page.");
+  const shown = error instanceof ApiError ? error : new Error(t("Something went wrong on this page."));
   return {
-    title: gone ? "Not found" : "Problem",
+    title: gone ? t("Not found") : t("Problem"),
     leave: () => clearInterval(waiting),
     el: h("div", { class: "page narrow" },
-      pageHead(gone ? "Not found" : "This page couldn\u2019t open"),
+      pageHead(gone ? t("Not found") : t("This page couldn\u2019t open")),
       problem(shown, gone ? null : retry),
-      gone && h("div", { class: "actions" }, linkButton("Go to handwritings", link("hands"), { kind: "primary" }))),
+      gone && h("div", { class: "actions" }, linkButton(t("Go to handwritings"), link("hands"), { kind: "primary" }))),
   };
 }
 

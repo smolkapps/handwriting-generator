@@ -56,11 +56,20 @@ letter and more real joins to reuse, so the writing gets better as you add them.
 
 And where it falls short:
 
-- It knows the English alphabet, digits and common punctuation. Anything else comes out in the built-in font.
+- Learning supports A–Z, digits 0–9 and common punctuation. The built-in font can render some additional Latin characters. Other scripts may be omitted from the rendered page.
 - Letters it hasn't seen are borrowed from that font too, and the page says which. Ordinary writing rarely has every
   capital, so expect a few of those until you've added more.
 - Where the loops of one line tangle with the next, it leaves out words it can't separate.
 - It can only suggest what a photo says on a Mac. Elsewhere you type the text.
+
+## Interface languages
+
+Use the globe in the Studio header to choose an interface language. Practice passages and the handwriting model use
+English letters independently of the interface language. Your choice is remembered in this browser.
+
+The English landing, support and privacy pages are under `/en-US/`. Each UI language has matching pages at its own
+locale path. For a public installation, set `handwrite serve --public-url` to the canonical origin so the site can
+publish absolute alternate URLs and a sitemap. `/index.json` and `/llms.txt` list the localized pages and JSON mirrors.
 
 ## From the terminal
 
@@ -91,6 +100,7 @@ nothing looks stamped. [NOTES.md](NOTES.md) has the reasoning and the measuremen
 
 ```sh
 pip install -e ".[test]"
+python tools/verify_localization.py
 pytest
 ```
 

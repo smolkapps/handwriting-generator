@@ -35,7 +35,7 @@ from starlette.staticfiles import StaticFiles
 
 from ..errors import HandwritingError
 from ..hand import HandStore, Limits
-from . import api, jobs
+from . import api, jobs, site
 from .accounts import SESSION_SECONDS, Account, Accounts
 from .guards import STATUS, Buckets, Problem, Slots
 from .photos import PhotoBox
@@ -280,7 +280,7 @@ def create_app(studio: Studio) -> Starlette:
     async def index(request: Request) -> Response:
         if static is None or not (STATIC / "index.html").is_file():
             return PlainTextResponse("The studio is running, but its web pages aren't installed.\n")
-        return await static.get_response("index.html", request.scope)
+        return await site.studio_shell(request, STATIC / "index.html")
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
@@ -295,7 +295,10 @@ def create_app(studio: Studio) -> Starlette:
             await run_in_threadpool(studio.quick.close)
 
     app = Starlette(
-        routes=[*_table(), Route("/", index, methods=["GET"]), *([Mount("/", static)] if static else [])],
+        routes=[
+            *_table(), Route("/", index), Route("/index.html", index),
+            *site.public_routes(studio.config.origin), *([Mount("/", static)] if static else []),
+        ],
         middleware=[Middleware(_Shell, config=studio.config)],
         exception_handlers={HTTPException: _http_error},
         lifespan=lifespan,

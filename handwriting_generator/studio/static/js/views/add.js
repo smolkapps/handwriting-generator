@@ -1,5 +1,6 @@
 // Three ways to add writing, as tabs that share one address each.
 
+import { t } from "../i18n.js";
 import { api } from "../api.js";
 import { h, replace } from "../dom.js";
 import { link } from "../router.js";
@@ -8,7 +9,7 @@ import { screenWriting } from "./add-screen.js";
 import { photoWriting } from "./add-photo.js";
 import { learnedPage } from "./learned.js";
 
-const WAYS = [["screen", "On this screen"], ["paper", "On paper"], ["existing", "Already written"]];
+const WAYS = [["screen", t("On this screen")], ["paper", t("On paper")], ["existing", t("Already written")]];
 
 /** Fingers and pencils write well on glass; a mouse doesn't, so start those people on paper. */
 const usualWay = () => (matchMedia("(pointer: coarse)").matches ? "screen" : "paper");
@@ -37,13 +38,13 @@ export async function addView({ id, way }, { words = "" } = {}) {
     part = way === "screen" ? await screenWriting(context) : await photoWriting(context);
     const { hand } = context;
     replace(el,
-      pageHead("Add writing", { back: { label: hand.name, href: link("hands", id) } }),
-      h("nav", { class: "tabs", "aria-label": "Ways to add writing" }, WAYS.map(([key, label]) => h("a", {
+      pageHead(t("Add writing"), { back: { label: hand.name, href: link("hands", id) } }),
+      h("nav", { class: "tabs", "aria-label": t("Ways to add writing") }, WAYS.map(([key, label]) => h("a", {
         href: link("hands", id, "add", key), "aria-current": key === way ? "page" : null,
       }, label))),
       part.el);
     if (el.isConnected) part.ready?.();
   };
   await start();
-  return { title: "Add writing", el, mounted: () => part?.ready?.(), leave: () => part?.leave?.() };
+  return { title: t("Add writing"), el, mounted: () => part?.ready?.(), leave: () => part?.leave?.() };
 }

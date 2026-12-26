@@ -1,5 +1,6 @@
 // What was learned from a page or a writing session, and what to do next.
 
+import { reason as localizedReason, t } from "../i18n.js";
 import { api } from "../api.js";
 import { deleteWithUndo, finishDeletes } from "../delete-word.js";
 import { h, replace } from "../dom.js";
@@ -20,12 +21,12 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
 
   if (!added.length) {
     return h("div", {},
-      pageHead("No words were learned", { back }),
+      pageHead(t("No words were learned"), { back }),
       h("p", { class: "lead" }, skipped.length
-        ? "None of the words could be matched to the writing."
-        : "No writing was found to learn from."),
+        ? t("None of the words could be matched to the writing.")
+        : t("No writing was found to learn from.")),
       skippedList(skipped),
-      h("div", { class: "actions" }, button("Try again", { kind: "primary", onclick: onMore })));
+      h("div", { class: "actions" }, button(t("Try again"), { kind: "primary", onclick: onMore })));
   }
 
   let toCheck = hand.needs_review;
@@ -34,27 +35,27 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
     const page = (kind) => isUsable(hand)
       && linkButton("Make a page", `${link("write")}?hand=${encodeURIComponent(hand.id)}`, { kind });
     const next = toCheck > 0
-      ? linkButton(`Check ${count(toCheck, "word")}`, link("hands", hand.id, "check"), { kind: "primary" })
+      ? linkButton(t("Check {words}", { words: count(toCheck, "word") }), link("hands", hand.id, "check"), { kind: "primary" })
       : page("primary");
     replace(actions, next,
-      button(what === "page" ? "Add another page" : "Write more words", { kind: next ? "plain" : "primary", onclick: onMore }),
+      button(what === "page" ? t("Add another page") : t("Write more words"), { kind: next ? "plain" : "primary", onclick: onMore }),
       toCheck > 0 && page("plain"));
   };
   showActions();
 
-  const undo = button(what === "page" ? "Remove this page" : "Remove these words", {
+  const undo = button(what === "page" ? t("Remove this page") : t("Remove these words"), {
     kind: "quiet",
     onclick: async () => {
       const sure = await confirmDialog({
-        title: what === "page" ? "Remove this page?" : "Remove these words?", danger: true, confirm: `Remove ${count(left, "word")}`,
-        text: "There is no way to get them back.",
+        title: what === "page" ? t("Remove this page?") : t("Remove these words?"), danger: true, confirm: t("Remove {words}", { words: count(left, "word") }),
+        text: t("There is no way to get them back."),
       });
       if (!sure) return;
-      await whileBusy(undo, "Removing", async () => {
+      await whileBusy(undo, t("Removing"), async () => {
         try {
           await finishDeletes();
           for (const source of sources) await api.deleteSource(hand.id, source);
-          toast(`Removed ${count(left, "word")}.`);
+          toast(t("Removed {words}.", { words: count(left, "word") }));
           await onRemoved();
         } catch (error) {
           toastError(error);
@@ -78,9 +79,9 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
       showActions();
       item.hidden = by < 0;
       undo.hidden = !left;
-      title.textContent = `${count(left, "word")} learned`;
+      title.textContent = t("{words} learned", { words: count(left, "word") });
     };
-    const remove = button("Delete this word", {
+    const remove = button(t("Delete this word"), {
       kind: "danger",
       onclick: () => {
         dialog.close();
@@ -92,7 +93,7 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
     let moved = false; // the lines are new, so leaving them as they are is an answer too
     const note = h("p", { class: "check-reason", role: "status" });
     const stage = h("div", { class: "check-stage" });
-    const said = field("This says", h("input", {
+    const said = field(t("This says"), h("input", {
       type: "text", maxlength: 40, autocomplete: "off", autocapitalize: "off", spellcheck: "false", value: word.text,
       oninput: () => {
         if (sameLength()) editor.relabel(typed());
@@ -107,11 +108,11 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
       replace(stage, editor.el);
       offerSave();
     };
-    const save = button("Save changes", {
+    const save = button(t("Save changes"), {
       kind: "primary",
       onclick: () => {
-        if (!typed() || /\s/.test(typed())) return said.showError("Type one word, without spaces.");
-        return whileBusy(save, "Saving", async () => {
+        if (!typed() || /\s/.test(typed())) return said.showError(t("Type one word, without spaces."));
+        return whileBusy(save, t("Saving"), async () => {
           const finished = sameLength();
           const changes = { text: typed() };
           if (finished) changes.cuts = editor.cuts.map((c) => Number(c.toFixed(2)));
@@ -123,10 +124,10 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
             showActions();
             if (finished) {
               dialog.close();
-              toast("Saved.");
+              toast(t("Saved."));
             } else {
               moved = true;
-              note.textContent = "Saved. The lines have moved, so check them.";
+              note.textContent = t("Saved. The lines have moved, so check them.");
               show();
             }
           } catch (error) {
@@ -140,16 +141,16 @@ export function learnedPage(result, { what, onMore, onRemoved }) {
       },
     });
     show();
-    const dialog = openDialog("Look at this word", [h("p", {}, HOW_TO_CHECK), note, stage, said], { actions: [save, remove] });
+    const dialog = openDialog(t("Look at this word"), [h("p", {}, HOW_TO_CHECK), note, stage, said], { actions: [save, remove] });
   }
 
-  const title = h("span", {}, `${count(left, "word")} learned`);
+  const title = h("span", {}, t("{words} learned", { words: count(left, "word") }));
   return h("div", {},
     pageHead(title, { back }),
     review > 0 && h("p", { class: "lead" },
-      `${review === 1 ? "One of them needs" : `${review} of them need`} checking before ${review === 1 ? "it is" : "they are"} used.${
-        hand.needs_review > review ? ` With the ones from before, there are ${hand.needs_review} to check.` : ""}`),
-    h("p", {}, "If part of a word is cut off, or it has a piece of another word on it, choose that word to delete or correct it."),
+      t("Check before use: {words}.", { words: count(review, "word") }),
+      hand.needs_review > review ? ` ${t("Total to check: {words}.", { words: count(hand.needs_review, "word") })}` : ""),
+    h("p", {}, t("If part of a word is cut off, or it has a piece of another word on it, choose that word to delete or correct it.")),
     h("ul", { class: "ink-strip learned" }, added.map(learnedWord)),
     skippedList(skipped),
     actions,
@@ -161,6 +162,6 @@ function skippedList(skipped) {
   const byReason = new Map();
   for (const { text, reason } of skipped) byReason.set(reason, [...(byReason.get(reason) || []), text]);
   return h("section", { class: "skipped" },
-    h("h2", {}, `${count(skipped.length, "word")} not learned`),
-    list([...byReason].map(([reason, words]) => [h("strong", {}, words.join(", ")), h("br"), reason])));
+    h("h2", {}, t("{words} not learned", { words: count(skipped.length, "word") })),
+    list([...byReason].map(([reason, words]) => [h("strong", {}, words.join(", ")), h("br"), localizedReason(reason)])));
 }

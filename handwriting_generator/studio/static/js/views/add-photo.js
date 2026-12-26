@@ -1,5 +1,6 @@
 // Learn from a photo: of a passage just copied onto paper, or of something written earlier.
 
+import { t } from "../i18n.js";
 import { ApiError, api, isAbort, urls } from "../api.js";
 import { Cropper, turned } from "../cropper.js";
 import { h, replace } from "../dom.js";
@@ -22,7 +23,7 @@ function loadImage(src) {
   const img = new Image();
   img.src = src;
   return img.decode().then(() => img, () => {
-    throw new ApiError("offline", "The photo was sent, but it couldn\u2019t be shown here. Check your connection and try again.");
+    throw new ApiError("offline", t("The photo was sent, but it couldn\u2019t be shown here. Check your connection and try again."));
   });
 }
 
@@ -58,30 +59,32 @@ export async function photoWriting({ hand, way, showResult }) {
 
   function chooseStep(error, { sheet = false, retry = null } = {}) {
     const touch = matchMedia("(pointer: coarse)").matches;
-    const pick = filePicker(touch ? "Take or choose a photo" : "Choose a photo", {
+    const pick = filePicker(touch ? t("Take or choose a photo") : t("Choose a photo"), {
       accept: ACCEPT, onpick: (file) => sendPhoto(file),
     });
     const trouble = error && problem(error, retry);
     if (paper) {
       show(
-        heading("Write this on paper by hand"),
-        h("p", {}, `Use any paper and a dark pen. ${hand.writer
-          ? `Ask ${hand.writer} to write it the way they normally write.`
-          : "Write the way you normally write."} A new line can start anywhere.`),
-        h("div", { class: "passage" }, lines.map((line) => h("p", {}, line))),
-        h("h2", {}, "Then take a photo of the page"),
-        h("p", {}, "Put the page flat, in even light. The whole page must be in the photo."),
+        heading(t("Write this on paper by hand")),
+        h("p", {}, t("Use any paper and a dark pen. A new line can start anywhere.") + " " + (hand.writer
+          ? t("Ask {name} to write it the way they normally write.", { name: hand.writer })
+          : t("Write the way you normally write."))),
+        h("div", { class: "passage", lang: "en", dir: "ltr" }, lines.map((line) => h("p", {}, line))),
+        h("h2", {}, t("Then take a photo of the page")),
+        h("p", {}, t("Put the page flat, in even light. The whole page must be in the photo.")),
         !sheet && trouble,
-        h("div", { class: "actions" }, pick, phoneButton(hand.id, "Use your phone\u2019s camera", way)),
+        h("div", { class: "actions" }, pick, phoneButton(hand.id, t("Use your phone\u2019s camera"), way)),
+        h("p", { class: "hint" }, t("Handwriting learning supports A–Z, digits 0–9, and common punctuation. Other scripts are not supported.")),
         h("p", { class: "muted" }, PHOTO_KEPT),
         sheetOffer(sheet && trouble),
       );
     } else {
       show(
-        heading("Use a letter, a list or a notebook page"),
-        h("p", {}, "Choose a photo or scan of something already handwritten. A page of ordinary sentences works best."),
+        heading(t("Use a letter, a list or a notebook page")),
+        h("p", {}, t("Choose a photo or scan of something already handwritten. A page of ordinary sentences works best.")),
         trouble,
-        h("div", { class: "actions" }, pick, phoneButton(hand.id, "Use your phone\u2019s camera", way)),
+        h("div", { class: "actions" }, pick, phoneButton(hand.id, t("Use your phone\u2019s camera"), way)),
+        h("p", { class: "hint" }, t("Handwriting learning supports A–Z, digits 0–9, and common punctuation. Other scripts are not supported.")),
         h("p", { class: "muted" }, PHOTO_KEPT),
       );
     }
@@ -90,7 +93,7 @@ export async function photoWriting({ hand, way, showResult }) {
 
   /** The photo is with the server already; only its picture has to arrive. */
   async function openPhoto() {
-    show(heading("Opening the photo"), h("progress", { max: 1, "aria-label": "Opening the photo" }));
+    show(heading(t("Opening the photo")), h("progress", { max: 1, "aria-label": t("Opening the photo") }));
     try {
       image = await loadImage(urls.photo(draft.photo.id));
       cropStep();
@@ -107,7 +110,7 @@ export async function photoWriting({ hand, way, showResult }) {
     e.preventDefault();
     try {
       const { blob } = await api.sheet(sheetStyle);
-      saveFile(blob, "Handwriting sheet.pdf");
+      saveFile(blob, `${t("Handwriting sheet")}.pdf`);
     } catch (error) {
       toastError(error);
     }
@@ -115,11 +118,10 @@ export async function photoWriting({ hand, way, showResult }) {
 
   function sheetOffer(trouble) {
     return h("div", { class: "aside-action" },
-      h("p", {}, "If you want lines to write on, ",
-        h("a", { href: urls.sheet(sheetStyle), download: "", onclick: getSheet }, "download a sheet to print"),
-        ". Write on it, take a photo that shows all four black corner squares, and add that photo here."),
-      trouble && [trouble, h("p", {}, "If the page in the photo is not the printed sheet, use the button above this part instead.")],
-      filePicker("Add a photo of the sheet", { accept: ACCEPT, kind: "plain", onpick: (file) => sendPhoto(file, true) }));
+      h("p", {}, h("a", { href: urls.sheet(sheetStyle), download: "", onclick: getSheet }, t("Download a sheet to print")),
+        " ", t("Write on it, take a photo that shows all four black corner squares, and add that photo here.")),
+      trouble && [trouble, h("p", {}, t("If the page in the photo is not the printed sheet, use the button above this part instead."))],
+      filePicker(t("Add a photo of the sheet"), { accept: ACCEPT, kind: "plain", onpick: (file) => sendPhoto(file, true) }));
   }
 
   async function sendPhoto(file, sheet = false) {
@@ -127,29 +129,29 @@ export async function photoWriting({ hand, way, showResult }) {
     const { image_bytes: most } = session.me.limits;
     clearWaitingToast(); // it was about the last file
     if (file.type && !/^image\/|^application\/pdf$/.test(file.type)) {
-      refuse("That file is not a photo or a PDF. Choose one of those.");
+      refuse(t("That file is not a photo or a PDF. Choose one of those."));
       return;
     }
     if (file.size > most) {
-      refuse(`That file is ${Math.ceil(file.size / 1048576)} MB. Use one under ${Math.floor(most / 1048576)} MB.`);
+      refuse(t("That file is {size} MB. Use one under {limit} MB.", { size: Math.ceil(file.size / 1048576), limit: Math.floor(most / 1048576) }));
       return;
     }
-    const bar = h("progress", { max: 1, value: 0, "aria-label": "Sending the photo" });
-    const label = heading("Sending the photo");
+    const bar = h("progress", { max: 1, value: 0, "aria-label": t("Sending the photo") });
+    const label = heading(t("Sending the photo"));
     const attempt = new AbortController();
     upload.signal.addEventListener("abort", () => attempt.abort());
-    show(label, bar, h("div", { class: "actions" }, button("Cancel", { onclick: () => attempt.abort() })));
+    show(label, bar, h("div", { class: "actions" }, button(t("Cancel"), { onclick: () => attempt.abort() })));
     try {
       const photo = await api.addPhoto(file, {
         signal: attempt.signal,
         onProgress: (part) => {
           bar.value = part;
-          if (part === 1) { label.textContent = "Opening the photo"; bar.removeAttribute("value"); }
+          if (part === 1) { label.textContent = t("Opening the photo"); bar.removeAttribute("value"); }
         },
       });
       if (sheet) {
         const status = h("div", {});
-        show(heading("Learning from the sheet"), status);
+        show(heading(t("Learning from the sheet")), status);
         await learn({ photo: photo.id, sheet: true }, status);
         return;
       }
@@ -171,19 +173,19 @@ export async function photoWriting({ hand, way, showResult }) {
   function cropStep() {
     const cropper = new Cropper(image, { turn: draft.turn, crop: draft.crop, onChange: () => save(cropper.value) });
     const status = h("div", {});
-    const learnNow = button("Learn from this page", {
+    const learnNow = button(t("Learn from this page"), {
       kind: "primary",
-      onclick: () => whileBusy(learnNow, "Learning", () => learn(request(), status)),
+      onclick: () => whileBusy(learnNow, t("Learning"), () => learn(request(), status)),
     });
-    const toText = button(paper ? "Edit the words" : "Next", {
+    const toText = button(paper ? t("Edit the words") : t("Next"), {
       kind: paper ? "plain" : "primary", onclick: () => textStep(),
     });
     show(
-      heading("Show where the writing is"),
-      h("p", {}, "Turn the photo until the writing is the right way up. Then drag the corners until only the writing is inside the frame."),
+      heading(t("Show where the writing is")),
+      h("p", {}, t("Turn the photo until the writing is the right way up. Then drag the corners until only the writing is inside the frame.")),
       h("div", { class: "actions crop-tools" },
-        button("Turn left", { onclick: () => cropper.rotate(-1) }),
-        button("Turn right", { onclick: () => cropper.rotate(1) })),
+        button(t("Turn left"), { onclick: () => cropper.rotate(-1) }),
+        button(t("Turn right"), { onclick: () => cropper.rotate(1) })),
       cropper.el,
       status,
       h("div", { class: "actions sticky-actions" }, paper ? [learnNow, toText] : toText),
@@ -193,7 +195,7 @@ export async function photoWriting({ hand, way, showResult }) {
   }
 
   /** Everything done to this photo stays until another one has been picked. */
-  const startOver = () => h("div", {}, filePicker("Choose another photo", {
+  const startOver = () => h("div", {}, filePicker(t("Choose another photo"), {
     accept: ACCEPT, kind: "quiet", onpick: (file) => sendPhoto(file),
   }));
 
@@ -208,15 +210,16 @@ export async function photoWriting({ hand, way, showResult }) {
   async function textStep() {
     const picture = turned(image, draft.turn, draft.crop);
     picture.setAttribute("role", "img");
-    picture.setAttribute("aria-label", "The part of the photo you marked");
-    const pane = h("div", { class: "photo-pane", tabindex: "0", role: "group", "aria-label": "Photo" }, picture);
-    const larger = button("Zoom in", {
+    picture.setAttribute("aria-label", t("The part of the photo you marked"));
+    const pane = h("div", { class: "photo-pane", tabindex: "0", role: "group", "aria-label": t("Photo") }, picture);
+    const larger = button(t("Zoom in"), {
       onclick: () => {
         const on = pane.classList.toggle("zoomed");
-        larger.textContent = on ? "Zoom out" : "Zoom in";
+        larger.textContent = on ? t("Zoom out") : t("Zoom in");
       },
     });
     const area = h("textarea", {
+      dir: "auto",
       rows: 12, spellcheck: "false", autocapitalize: "off", autocomplete: "off",
       value: draft.text ?? passage,
       oninput: () => save({ text: area.value }),
@@ -228,28 +231,28 @@ export async function photoWriting({ hand, way, showResult }) {
       const part = before / Math.max(1, area.value.split("\n").length);
       pane.scrollTop = part * pane.scrollHeight - pane.clientHeight / 2;
     }
-    const text = field("What the page says", area, {
+    const text = field(t("What the page says"), area, {
       hint: paper
-        ? "If you wrote a word differently, change it here to what you wrote."
-        : "Type every word exactly as it is written, line by line. Do not type words that are crossed out.",
+        ? t("If you wrote a word differently, change it here to what you wrote.")
+        : t("Type every word exactly as it is written, line by line. Do not type words that are crossed out."),
     });
     const reading = h("div", {});
     const status = h("div", {});
-    const learnNow = button("Learn from this page", {
+    const learnNow = button(t("Learn from this page"), {
       kind: "primary",
       onclick: () => {
         text.showError("");
-        if (!area.value.trim()) return text.showError("Type what the page says first.");
+        if (!area.value.trim()) return text.showError(t("Type what the page says first."));
         save({ text: area.value });
-        return whileBusy(learnNow, "Learning", () => learn(request(), status));
+        return whileBusy(learnNow, t("Learning"), () => learn(request(), status));
       },
     });
     show(
-      heading("Check the words"),
+      heading(t("Check the words")),
       reading,
       h("div", { class: "photo-text" }, h("div", { class: "photo-side" }, pane, h("div", { class: "actions" }, larger)), h("div", {}, text)),
       status,
-      h("div", { class: "actions sticky-actions" }, learnNow, button("Back to the photo", { onclick: cropStep })),
+      h("div", { class: "actions sticky-actions" }, learnNow, button(t("Back to the photo"), { onclick: cropStep })),
       startOver(),
     );
     if (draft.text !== null || paper) return;
@@ -258,7 +261,7 @@ export async function photoWriting({ hand, way, showResult }) {
   }
 
   async function readText(area, status) {
-    replace(status, loading("Reading the photo"));
+    replace(status, loading(t("Reading the photo")));
     area.readOnly = true;
     try {
       const { turn, crop } = draft;
@@ -266,11 +269,11 @@ export async function photoWriting({ hand, way, showResult }) {
       if (!area.value) area.value = found;
       if (found) save({ text: area.value });
       replace(status, h("p", { role: "status" }, found
-        ? "This is a guess at what the photo says. Some words will be wrong or missing, so correct them before you go on."
-        : "The photo couldn\u2019t be read. Type what it says, line by line."));
+        ? t("This is a guess at what the photo says. Some words will be wrong or missing, so correct them before you go on.")
+        : t("The photo couldn\u2019t be read. Type what it says, line by line.")));
     } catch (error) {
       if (error.code === "not_found") return photoGone();
-      replace(status, problem(error, () => readText(area, status), "Read it again"));
+      replace(status, problem(error, () => readText(area, status), t("Read it again")));
     } finally {
       area.readOnly = false;
     }
@@ -280,13 +283,13 @@ export async function photoWriting({ hand, way, showResult }) {
   // -- 4. learn -----------------------------------------------------------------------------
 
   async function learn(body, status, work = api.learnPhoto(hand.id, body)) {
-    replace(status, loading("Learning the letters. A full page takes a few seconds."));
+    replace(status, loading(t("Learning the letters. A full page takes a few seconds.")));
     if (!body.sheet) learning.set(draftName, work);
     try {
       const result = await work;
       if (!body.sheet && result.added.length) device.remove(draftName);
       if (el.isConnected) showResult(result, { what: "page" });
-      else toast(`${count(result.added.length, "word")} learned in ${hand.name}.`);
+      else toast(t("{words} learned in {name}.", { words: count(result.added.length, "word"), name: hand.name }));
     } catch (error) {
       if (!el.isConnected) toastError(error);
       else if (body.sheet) chooseStep(error, { sheet: true });
@@ -299,15 +302,15 @@ export async function photoWriting({ hand, way, showResult }) {
 
   async function keepLearning() {
     const status = h("div", {});
-    show(heading("Learning from this page"), status);
+    show(heading(t("Learning from this page")), status);
     await learn({}, status, learning.get(draftName));
-    if (status.querySelector(".problem")) status.append(button("Back to the photo", { onclick: () => (image ? cropStep() : chooseStep()) }));
+    if (status.querySelector(".problem")) status.append(button(t("Back to the photo"), { onclick: () => (image ? cropStep() : chooseStep()) }));
   }
 
   function photoGone() {
     save({ photo: null, turn: 0, crop: null });
     image = null;
-    chooseStep(new Error("Photos are deleted after about an hour, and this one is gone. Choose it again. Any text you typed is still here."));
+    chooseStep(new Error(t("Photos are deleted after about an hour, and this one is gone. Choose it again. Any text you typed is still here.")));
   }
 
   // -- start, or carry on -----------------------------------------------------------------------
