@@ -15,7 +15,8 @@
 - **Independent claims recheck (Claude):** held `c64109e`. The 1893 sample used built-in `N` and `j` while the wording said every letter came from the page. Bare `pip install` fails on Homebrew and Ubuntu system Python. One accounts browser test still expected the old photo sentence. README images were relative, so PyPI would not show them.
 - **Fixes after that recheck:** the 1893 sample now uses only letters learned from that page. Install copy uses a virtual environment. README images and links are absolute GitHub URLs. The accounts browser test matches the new photo sentence. Privacy now names Install and Share clicks, and leftover photos older than an hour are removed on the next start. Package classifiers name macOS and Linux.
 - **Checks after those fixes:** Ubuntu unit tests 585 passed, 1 skipped. Chromium studio journeys 100 passed; WebKit skipped. Candidate wheel installed in a fresh venv on this Mac and on Ubuntu 24.04; Ubuntu studio `/api/me` returned local mode. Landing install steps wrap on a 375-wide screen.
-- **Next:** independent recheck of the four remaining blockers, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
+- **Independent blocker recheck (GPT):** approved `882da3b` for publication once PyPI, GitHub `main`, and the landing page are updated. All four prior blockers were confirmed fixed.
+- **Next:** push `main`, create the GitHub release, upload PyPI 0.4.0, verify a clean install, then deploy the landing page.
 
 ## 2026-12-25: one more look before 0.4.0 goes out
 
