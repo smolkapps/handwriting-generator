@@ -1,0 +1,8 @@
+# Caddy gets the certificate, sets the X-Forwarded headers and keeps no access log by itself.
+hand.example.com {
+	# The largest upload is a 64 MB exported handwriting.
+	request_body {
+		max_size 65MB
+	}
+	reverse_proxy 127.0.0.1:8765
+}

@@ -1,49 +1,134 @@
-# Architecture & Design Notes
+# Notes for whoever works on this next
 
-## 1. Purpose of `handwriting-generator`
+## What it's for
 
-`handwriting-generator` is an **offline personal handwriting capture and synthesis engine**. Its core job is:
+The first idea, from 2022, was sending handwritten postcards from a phone. This repository is the part that's hard:
+taking in a person's real handwriting with little effort and writing any text in it, well enough to put in an envelope.
+Printing and posting would be another program that calls this one.
 
-1. **Low-friction capture of a real person's handwriting** — either from a 1-page printable natural-word worksheet (`template --mode passage`, ~2 minutes of natural writing on ruled lines rather than hundreds of stiff single-character boxes) or directly from scans/photos of existing handwritten pages (`ingest-photo`).
-2. **Authentic offline text-to-handwriting synthesis** — rendering arbitrary text into PNGs or print-ready 300-DPI multi-page PDFs (US Letter, A4, 4×6 postcards, 5×7 greeting cards, or transparent overlays) with realistic neighbor-conditioned letter variation, connected multi-letter ligatures, and smooth biomechanical baseline flow.
-3. **Composable output** — usable interactively through the built-in local Web Studio (`handwrite studio`), from the CLI (`handwrite`), as a Python library, or upstream of physical card print-and-mail pipelines.
+"A person's handwriting" turned out to be the wrong unit. The same person prints, joins, and writes differently with each
+hand, so the thing you teach and write with is a *hand*: one person, one way of writing. Everything is stored, chosen
+and shared per hand.
 
-*(Consolidation of related private prototypes and historical idea notes is tracked in the local ideas index.)*
+## How it fits together
 
----
+| Part | Files | Job |
+| --- | --- | --- |
+| Ink | `photo.py`, `ink.py` | A photo becomes clean ink, then straightened lines |
+| Letters | `letters.py`, `model/` | How much does this stretch look like an "a"? Is this a place where one letter ends? |
+| Matching | `align.py`, `learn.py` | Which stretch of ink is which letter of the text |
+| Splitting | `split.py` | Whose ink is it, and how do neighbours join |
+| Storage | `hand.py` | One folder per hand: `hand.json` and an image per word |
+| Writing | `compose.py`, `render.py` | Choose pieces, join them, lay out the page, draw it |
+| Studio | `studio/` | The web app: accounts, limits, workers, pages |
 
-## 2. Biomechanical Coarticulation vs. Naive Trigram Lookup
+Lengths inside the engine are in x-heights (the height of an "x" is 1), so nothing depends on the size of a photo or a
+page until it's drawn.
 
-Real human handwriting modifies each character depending on what precedes and succeeds it (for example, `'t'` in `"math"` vs. `"myth"`, or `'h'` in `"myth"` vs. `"mythical"`). However, modeling raw `(prev_char, char, next_char)` trigrams directly requires `26^3 = 17,576` lowercase combinations alone (`>200,000` with mixed case, digits, and punctuation) — impossible for a person to write manually and `<4%` covered by typical multi-page writing samples.
+### Learning
 
-Instead, `handwriting_generator` factors coarticulation into four orthogonal layers:
+Version 0.3 looked for gaps and thin places between letters. Joined writing doesn't have any that can be trusted, and it
+learned none of the 21 test words from cursive while filing print letters under the wrong names. Its 65 tests passed,
+because they counted letters instead of checking which letter each one was.
 
-1. **Intact Multi-Letter Ligatures (`COMMON_LIGATURES`):**
-   High-frequency English digraphs, trigraphs, and double letters (`th`, `ch`, `sh`, `wh`, `ph`, `gh`, `ng`, `ck`, `ed`, `er`, `est`, `ing`, `qu`, `ou`, `ea`, `ai`, `ay`, `ee`, `oo`, `ow`, `aw`, `oi`, `oy`, `he`, `in`, `an`, `nd`, `to`, `st`, `ll`, `tt`, `ss`, `ff`, `the`, `and`) are captured as connected multi-letter strokes and matched greedily (longest-match first) during rendering.
-2. **6 × 6 Topological Exit/Entry Motor Classes (`coarticulation.py`):**
-   Every glyph exits in one of 6 classes (`OVERHANG` `TVWYFP`, `HIGH` `ovwbr`, `CROSS` `txf`, `DESCENDER` `gjpqy`, `STEM`, `BASE`) and enters in one of 6 classes (`ROUND` `acdegoq`, `ASCENDER` `bdfhklt`, `SMALL`, `DESCENDER`, `PUNCT`, `UPPER`). This drives:
-   - **Contextual pair kerning** (tucking `To`, `Wa`, `Ya`, `th`, `fo`, and post-overhang punctuation).
-   - **Vertical entry/exit pull** (e.g., short vowels riding slightly higher immediately after high-exit `o, v, w, b, r`, and subtle upward anticipation before ascenders).
-   - **Word-boundary envelope dynamics** (firmer, slightly taller word starts; wider, lighter pen release at word ends).
-3. **Context-Scored + Anti-Repeat Allograph Selection (`hand.py`):**
-   Glyphs extracted from words record their captured `(prev, next, pos)` metadata. At render time, `HandPack.sample_contextual` scores variants against the target transition and enforces a hard anti-repeat rule so back-to-back occurrences of a character (`"book"`, `"letter"`, `"banana"`) never reuse the exact same bitmap when 2+ variants exist.
-4. **Single-Pass Affine Elastic Deformation & AR(1) Wrist Drift (`jitter.py`, `render.py`):**
-   Anisotropic `(scale_x, scale_y)`, horizontal italic shear, and micro-rotation are composed into a single `Image.AFFINE` matrix around the exact writing baseline origin (eliminating double-resampling blur), paired with a 256-entry alpha LUT for pen-pressure modulation and an AR(1) mean-reverting wrist drift wave along each line.
+Now the text drives it. A small network scores every stretch of a line against every character, and dynamic programming
+finds the cheapest way to divide the whole line so that it spells the text. An odd letter can't push the rest out of
+step, because every letter after it pulls the splits back. The same search runs over a whole page, so it doesn't matter
+where lines break, or whether the text covers only part of the page.
 
----
+The words also settle which way up a photo is. A page is read as it came, and if little of it makes sense, read again
+turned. The right way up scores ten to a hundred times higher. For suggesting the text, when there are no words to go by
+yet, Apple's reader copes with any direction and says which way the writing runs.
 
-## 3. Capture & Stack Architecture
+Finding the lines comes before any of that and knows nothing about words. It works out how far apart they are from how
+the ink repeats down the page, and lists are the hard case: most of their lines are short, so most of the page shows
+only the long ones. Guessing too small a distance does no harm, while twice too large reads two lines as one and loses
+both, so every choice there leans small.
 
-### Three Handwriting Capture Tiers
-1. **Tier 1 — Natural Word Passage Worksheet (`template --mode passage` -> `ingest`):**
-   One printed sheet with 4 corner registration marks, a top-center mode fiducial, 7 lines of short natural words covering all `a–z` in varied contexts, all `A–Z` capitals in natural word-initial motion, common connected pairs, and 2 compact rows of digits/symbols. Because each word sits in a known column along a ruled baseline, perspective rectification + DP vertical-valley cutting extract context-tagged letters and connected pairs with zero OCR recognition errors.
-2. **Tier 2 — Freeform Photo Ingestion (`ingest-photo` / `photo_ingest.py`):**
-   Accepts arbitrary photos of existing handwritten notes on blank or lined paper. Uses separable $O(W \cdot H)$ cumulative-sum box filtering to flatten shadows, suppresses horizontal notebook rules, auto-deskews, aligns transcript words via proportional-width Needleman-Wunsch dynamic programming (or auto-detects word boxes via macOS Apple Vision / Linux Tesseract), and cuts clean letter valleys while rejecting ambiguous mid-stroke cuts.
-3. **Tier 3 — Future Optional Extensions:**
-   - **iPad / Mobile Vector Stroke Capture (PencilKit):** Capturing live `(x, y, pressure, tilt, t)` trajectories gives exact stroke order and continuous spline ligature interpolation — the one mobile-native surface genuinely superior to mobile web camera upload.
-   - **Few-Shot Generative Cursive Backend (`One-DM` / `DiffPen` / `VATr++`):** Optional PyTorch GPU/MPS plugin for synthesizing fully connected cursive words from 1–3 unaligned reference lines without character segmentation.
+The size of the writing and its baseline come from the letters themselves: a first guess, then a measurement from where
+the recognised letters sit. The match score can't settle the size alone, because letters stay readable at half as big
+again.
 
-### Stack Trade-Offs
-- **Python (`Pillow` + `NumPy`) for Core CV & Rendering:** Vectorized array operations render a single card in ~55 ms and a 4-page 300-DPI US Letter document in ~660 ms while keeping packaging zero-compile and preserving direct interoperability with OS OCR frameworks and PyTorch.
-- **Built-in Local Web Studio (`web.py`):** Zero-dependency `http.server` UI supporting live preview, PNG/PDF export, direct phone-camera upload over LAN/VPN (`<input type="file" accept="image/*">`), OCR transcript review, and visual glyph curation — avoiding unnecessary native scanner app friction.
-- **Backend / WASM Boundaries:** If wrapped behind a public multi-tenant fulfillment API (e.g., physical postcard mailing + payments), use a thin stateless Go service for HTTP/webhook orchestration; reserve Rust strictly for compiling a shared deterministic layout core to WebAssembly (`wasm32`) if zero-server browser-only rendering is required.
+Splits only divide the body of a word. Loops, tails, dots and crossbars go whole to the letter they grow from, and a comma
+is always its own speck of ink. Ink that no letter should have there, such as a loop from the line below, is dropped.
+
+### Writing
+
+New words are spliced from old ones, the way speech engines used to splice recordings. Every sample of every letter is a
+candidate. Staying inside a word the person wrote is free, and leaving it costs more the worse the two strokes would
+meet, measured by height, slope and thickness. Samples from a similar neighbourhood are cheaper, ones used a moment ago
+cost more, and ones the network barely recognised are a last resort, since they are often the wrong stretch of ink.
+Where two strokes meet at different heights, the second letter slides along the stroke, as a pen would.
+
+This is also the answer to the original question about "t" in "math" and "myth". Nobody can write out every combination
+of three letters, but they don't have to. A word brings its joins with it, and only the hops between words are invented.
+
+## What was measured
+
+Nothing here was used to tune or train on, except that the prices in `compose.py` were chosen with the 14 pages.
+
+| | |
+| --- | --- |
+| 24 font families the network never saw, size and slant unknown | cursive 98.9% of letters placed right, print 100% |
+| 163 real people writing on a tablet (BRUSH) | cursive 89% (10 people), mixed 93% (19), print 97% (134) |
+| 14 real pages, 10 writers, 1865 to recent | 94% of 1,321 words found, 75% good enough to use without asking |
+| 1,040 made-up notes and lists of 1 to 14 uneven lines, half of them in those people's hands or the built-in font | 99% of words found (it was 74% before lines were judged as described above) |
+| Apple's reader on those pages, and on new text in the same hands | 68% and 74% of words |
+
+The last row is the most useful one. It needs no opinion from this program, and it caught real faults: lines set too
+close for people with tall loops, and commas filed as the end of the letter before. The new text is easier than the
+letters (everyday words, clean paper), so 74% doesn't mean it writes better than they did. It means a reader loses
+nothing to the splicing.
+
+Learning a page takes 2 to 7 seconds on an M5 Max and about 10 on a 2018 desktop processor. A page preview takes 0.3
+seconds, or 0.7 in a hand with 2,000 words, and 20,000 characters about 3.
+
+## Decisions, and why
+
+**Python, rather than Rust or Go.** Nearly all the time goes into NumPy, SciPy and Pillow, which are C already. The first
+version was in Python too. Rewriting would have cost weeks and changed nothing a person could see. If it ever has to run
+inside a browser or a phone app without a server, the network is small enough to port.
+
+**A web page, rather than a phone app.** What a phone adds is its camera and its touch screen, and a web page has both.
+`--lan` puts the studio on a phone in one scan. An app would earn its place if pressure and tilt from an Apple Pencil
+turned out to matter, or for posting cards.
+
+**No image generator.** Networks that draw handwriting from a few examples exist (One-DM, DiffusionPen). They need a GPU
+and training data that can't be used commercially, and they draw something like the hand. Splicing reproduces the
+person's own strokes, and every fault it makes can be found and corrected.
+
+**One folder per account, SQLite for accounts only.** A store object can only name things inside its own folder, so there
+is no query that could forget to filter by account.
+
+## Tried and dropped
+
+- Telling an upside-down page by whether its ink looks more like letters the other way up. Figures and capitals look as
+  good both ways, so pages of phone numbers were turned over.
+- Leaving out letters the network couldn't recognise. Three in four were good, most of them capitals, which are the
+  letters people have fewest of. Now it asks about them.
+- Tuning the network to each writer as they add pages. No gain, on fonts or on real people.
+- Nudging each split to the thinnest nearby stroke. It carried some splits across a whole stem. The network's own answer
+  is better.
+- Keeping each word near where an even pace through the text would put it. That broke when the text covered only part of
+  the page.
+
+## Training data: what may be used
+
+The network ships under this project's MIT license, so it may only learn from data that allows that. So far that's
+rendered fonts under the Open Font License or Apache 2.0, and NIST Special Database 19 (by way of EMNIST), which is in the
+public domain. `tools/font_catalog.py` and `tools/train_letters.py` rebuild it in about 15 minutes.
+
+Most handwriting collections (BRUSH, IAM, CVL, RIMES) are for non-commercial research. BRUSH was used here to measure and
+for nothing else. Nothing fitted to it can ship in this repository or in anything sold, and that includes a threshold
+chosen because it scored better there.
+
+## What would help most next
+
+1. More kinds of writing for the network to learn from. It has seen 60 cursive fonts and no real cursive, which is why
+   the gap between fonts (99%) and people (89%) is where it is. Pages that users agree to share, once corrected, would be
+   the best source there is.
+2. Loops where two lines cross. Each goes back to its own line now, but a crossing still costs one of them a piece.
+3. The direction of a stroke where one letter meets the next. It's measured over a very short stretch, so it is often
+   20 or 30 degrees out, and the occasional join bends. Longer stretches were steadier but picked up the letters.
+4. Accented letters. The storage and the search don't mind them; the network and the prompts only know English.
+5. Suggesting the text of a photo on Linux and Windows. A bigger recogniser would do, at a few hundred megabytes.

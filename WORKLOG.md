@@ -1,5 +1,45 @@
 # Worklog
 
+## 2026-12-25: one more look before 0.4.0 goes out
+
+- **Goal:** put 0.4.0 on the main branch. About 340 lines had changed since the reviews below, so those were reviewed
+  first.
+- **Two findings would have stopped it.** Pages of figures or capitals that were the right way up got turned over, and
+  confirming a word with a hyphen that nobody wrote made every later page with a hyphen fail. Both are fixed, and so are
+  five smaller ones.
+- **Fixing the first uncovered a bigger one.** Everything had been measured on full pages of a letter. Lists with uneven
+  lines lost over a third of their words, because lines were read two at a time, and some two-word notes couldn't be read
+  at all. On 1,040 made-up notes and lists that nothing was tuned on, 99% of words are found now and 74% were before.
+- **Also:** it needs Python 3.11 now, because older releases of three libraries have known holes and the fixed Pillow
+  needs it. `handwrite learn` uses one core instead of all of them, which is an eighth of the work and no slower.
+- **Checks:** 585 tests pass on macOS with Python 3.13, with 3.11 and the oldest libraries allowed, and with 3.15 and the
+  newest, and on Ubuntu 24.04 with 3.12. Each skips one that only the other system can run. 197 browser journeys pass in
+  Chromium and WebKit, with 3 skipped.
+- **Not checked:** real phones, tablets, pencils, cameras and printers; Windows; a public server behind HTTPS.
+- **Next:** try it with a real pen and a real phone. Then decide where to host it, if anywhere. NOTES.md lists what would
+  improve it most.
+
+## 2026-12-23: 0.4.0, joined writing, many handwritings, accounts
+
+- **Goal:** learn a person's real handwriting, cursive included; keep several handwritings (print, cursive, left hand,
+  other people); serve several people without mixing their things; be good enough to hand to someone.
+- **Why a rewrite:** 0.3 learned none of 21 test words from cursive, and filed print letters under the wrong names while
+  its 65 tests passed. It cut letters at gaps. The new engine lines the ink up with the text (see NOTES.md).
+- **Built:** the letter network and its training tools; matching, splitting and splicing; one folder per handwriting with
+  whole words in it; the practice sheet; the studio (`studio/`) with accounts, invitations, device links, limits, worker
+  processes and a new web page; the command line; deployment files.
+- **Reviewed by three separate reviewers after the first complete version:**
+  - Security: no way found into another account. One slow request was fixed by the reviewer, and turns between accounts,
+    storage counting and leftovers after it.
+  - Engine: splits were being nudged across whole stems, text covering part of a page wasn't found, phone punctuation
+    wasn't recognised, and more. All fixed.
+  - Five simulated first-time users: what stopped or misled them on the pages was fixed. Of their 11 findings about the
+    engine and server, 10 are fixed; words missed on pages with tangled lines are fewer but still there.
+- **Checks on the final version:** 564 tests on macOS (one more is for Linux only) and 565 on Ubuntu 24.04. 197 browser
+  journeys in Chromium and WebKit, from laptop to phone, 3 skipped. The built package installs into an empty environment,
+  learns a page and serves the studio. `handwrite serve` under systemd with two people, one
+  flooding it: the other's page still drew in half a second, and memory peaked at 1.2 GB. Accuracy is in NOTES.md.
+
 ## 2026-12-22 — v0.3.0: Coarticulation Engine, Natural Passage & Photo Ingest, Print PDFs, and Web Studio
 
 - **Goal:** Eliminate tedious single-box handwriting capture, implement authentic neighbor-conditioned letter coarticulation and connected multi-letter ligatures, support freeform handwriting photo ingestion and 300-DPI print PDFs, and ship a local interactive Web Studio.
@@ -24,5 +64,5 @@ Goal: run CI on the local Mac Studio with a simple hosted rollback.
 Changed only runner selection; original triggers, job names and test/build steps remain.
 Same-repository revisions use the dedicated serial Studio runner; public fork PRs retain free hosted Ubuntu validation.
 Set repository variable `STUDIO_CI_UBUNTU_LATEST` to the JSON string `"ubuntu-latest"` to restore hosted execution.
-Structural YAML comparison passed. Actual migration run is queued for local validation; final receipts and controller instructions are in `smolkapps/new-app-publisher-agent/tools/studio-ci/`.
+Structural YAML comparison passed. Actual migration run is queued for local validation; final receipts and controller instructions are kept with the private CI setup.
 Next: inspect the actual CI result; retain existing failures separately from runtime setup failures.

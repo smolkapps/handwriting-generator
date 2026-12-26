@@ -1,131 +1,111 @@
-"""Tests for the argparse CLI."""
+"""The command line works from an empty computer to a finished page."""
 
 from __future__ import annotations
 
-from pathlib import Path
+import io
 
+import pytest
 from PIL import Image
 
+from handwriting_generator import __version__
 from handwriting_generator.cli import main
 
-from .conftest import count_ink_pixels
+from . import pens
 
 
-def test_cli_positional_text_writes_png(tmp_path: Path, capsys):
-    out = tmp_path / "note.png"
-    rc = main(["Dear John, hello there.", "-o", str(out), "--seed", "1"])
-    assert rc == 0
-    assert out.is_file()
-
-    captured = capsys.readouterr()
-    assert str(out) in captured.out  # prints the written path
-
-    with Image.open(out) as img:
-        assert img.format == "PNG"
-        assert count_ink_pixels(img) > 0
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HANDWRITING_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
 
 
-def test_cli_input_file(tmp_path: Path):
-    src = tmp_path / "letter.txt"
-    src.write_text("Reading from a file works fine.", encoding="utf-8")
-    out = tmp_path / "letter.png"
-    rc = main(["--input", str(src), "-o", str(out), "--seed", "2"])
-    assert rc == 0
-    with Image.open(out) as img:
-        assert count_ink_pixels(img) > 0
+def run(capsys, *args):
+    code = main(list(args))
+    said = capsys.readouterr()
+    return code, said.out, said.err
 
 
-def test_cli_stdin(tmp_path: Path, monkeypatch):
-    import io
-    import sys
+def test_from_nothing_to_a_letter_in_your_cursive(home, capsys):
+    code, out, _ = run(capsys, "hands")
+    assert code == 0 and "No handwritings yet" in out
+    code, out, _ = run(capsys, "hands", "new", "My cursive", "--style", "cursive", "--side", "left")
+    assert code == 0 and "my-cursive" in out
+    code, passage, _ = run(capsys, "passage", "my-cursive")
+    assert len(passage.splitlines()) >= 6
 
-    monkeypatch.setattr(sys, "stdin", io.StringIO("from stdin"))
-    out = tmp_path / "stdin.png"
-    rc = main(["--input", "-", "-o", str(out), "--seed", "3"])
-    assert rc == 0
-    assert out.is_file()
+    (home / "page.png").write_bytes(pens.photo(pens.PANGRAMS))
+    (home / "page.txt").write_text(" ".join(pens.PANGRAMS))
+    code, out, err = run(capsys, "learn", "my-cursive", "--photo", "page.png", "--text-file", "page.txt")
+    assert code == 0, err
+    assert "learned 21 words" in out and "26 of 62 letters" in out
 
+    code, out, _ = run(capsys, "hands", "show", "my-cursive")
+    assert "26 of 62 letters" in out and "Joins 100% of letters" in out
+    code, out, _ = run(capsys, "hands")
+    assert "My cursive  (cursive, left hand)" in out
 
-def test_cli_seed_reproducible(tmp_path: Path):
-    a = tmp_path / "a.png"
-    b = tmp_path / "b.png"
-    main(
-        [
-            "Some longer text to render here",
-            "-o",
-            str(a),
-            "--seed",
-            "7",
-            "--jitter",
-            "1.5",
-        ]
-    )
-    main(
-        [
-            "Some longer text to render here",
-            "-o",
-            str(b),
-            "--seed",
-            "7",
-            "--jitter",
-            "1.5",
-        ]
-    )
-    assert a.read_bytes() == b.read_bytes()
+    code, out, _ = run(capsys, "write", "quiet evening", "--hand", "my-cursive", "-o", "out/note.png", "--seed", "4")
+    assert code == 0 and Image.open(home / "out/note.png").width > 300
+    code, _, _ = run(capsys, "Dear Sam,", "--hand", "my-cursive", "-o", "card.pdf", "--page", "card-4x6")
+    assert code == 0 and (home / "card.pdf").read_bytes().startswith(b"%PDF")
 
 
-def test_cli_all_paper_styles(tmp_path: Path):
-    for style in ("blank", "lined", "none"):
-        out = tmp_path / f"{style}.png"
-        rc = main(["text here", "-o", str(out), "--paper", style, "--seed", "1"])
-        assert rc == 0
-        assert out.is_file()
+def test_moving_a_hand_to_another_computer(home, capsys, monkeypatch):
+    run(capsys, "hands", "new", "Dana", "--writer", "Dana")
+    (home / "p.png").write_bytes(pens.photo(pens.PANGRAMS[:1], "print"))
+    run(capsys, "learn", "dana", "--photo", "p.png", "--text", pens.PANGRAMS[0])
+    assert run(capsys, "hands", "export", "dana", "-o", "dana.zip")[0] == 0
+    monkeypatch.setenv("HANDWRITING_HOME", str(home / "other"))
+    code, out, _ = run(capsys, "hands", "import", "dana.zip")
+    assert code == 0 and "6 words" in out
+    assert "by Dana" in run(capsys, "hands")[1]
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+    assert run(capsys, "hands", "delete", "dana")[0] == 1
+    assert run(capsys, "hands", "delete", "dana", "--yes")[0] == 0
+    assert "No handwritings" in run(capsys, "hands")[1]
 
 
-def test_cli_missing_text_errors(tmp_path: Path, capsys):
-    # No positional and no --input => argparse error (exit code 2).
-    try:
-        main(["-o", str(tmp_path / "x.png")])
-    except SystemExit as e:
-        assert e.code == 2
-    else:
-        raise AssertionError("expected SystemExit from parser.error")
+def test_text_from_a_file_or_stdin(home, capsys, monkeypatch):
+    (home / "letter.txt").write_text("From a file")
+    assert run(capsys, "--input", "letter.txt")[0] == 0  # "write" is the default command
+    assert (home / "handwriting.png").exists()
+    monkeypatch.setattr("sys.stdin", io.StringIO("From a pipe"))
+    assert run(capsys, "write", "-i", "-", "-o", "p.pdf")[0] == 0
 
 
-def test_cli_missing_input_file_errors(tmp_path: Path):
-    try:
-        main(
-            [
-                "--input",
-                str(tmp_path / "does-not-exist.txt"),
-                "-o",
-                str(tmp_path / "x.png"),
-            ]
-        )
-    except SystemExit as e:
-        assert e.code == 2
-    else:
-        raise AssertionError("expected SystemExit for missing input file")
+def test_what_cannot_be_drawn_is_mentioned(home, capsys):
+    """The studio said so. Here a page of nothing but emoji came out blank without a word."""
+    code, out, err = run(capsys, "\u05e9\u05dc\u05d5\u05dd Zo\u00eb \U0001f600", "-o", "x.png")
+    assert code == 0 and "Wrote x.png" in out
+    assert err.strip() == "Left out, because it can't be drawn: \u05e9 \u05dc \u05d5 \u05dd \U0001f600"
+    assert run(capsys, "Dear Zo\u00eb \u2014 hi", "-o", "x.png")[2] == ""
 
 
-def test_cli_bad_font_returns_error_code(tmp_path: Path, capsys):
-    out = tmp_path / "x.png"
-    rc = main(["hi", "-o", str(out), "--font", str(tmp_path / "nope.ttf")])
-    assert rc == 1
-    assert "error" in capsys.readouterr().err.lower()
+def test_a_ruled_sheet(home, capsys):
+    assert run(capsys, "sheet", "--style", "cursive", "-o", "s.pdf")[0] == 0
+    assert (home / "s.pdf").read_bytes().startswith(b"%PDF")
 
 
-def test_cli_width_zero_disables_wrap(tmp_path: Path):
-    out = tmp_path / "x.png"
-    rc = main(["a b c d e f g", "-o", str(out), "--width", "0", "--seed", "1"])
-    assert rc == 0
-    assert out.is_file()
+@pytest.mark.parametrize("args,says", [
+    (["write", "hi", "--hand", "nobody"], "no handwriting called 'nobody'"),
+    (["write"], "Give the text"),
+    (["write", "hi", "-o", "x.gif"], ".png or .pdf"),
+    (["write", "hi", "--ink", "sparkly"], "isn't recognized"),
+    (["write", "hi", "--size", "40"], "Size must be from 0.5 to 2.5"),
+    (["learn", "me"], "at least one --photo"),
+    (["learn", "me", "--photo", "missing.jpg", "--text", "a"], "No such file"),
+    (["hands", "show", "../../etc"], "no handwriting called"),
+    (["hands", "import", "cli.py"], "No such file"),
+    (["accounts", "--data", "nowhere", "list"], "no studio in"),
+])
+def test_mistakes_get_one_plain_sentence(home, capsys, args, says):
+    code, _, err = run(capsys, *args)
+    assert code == 1 and says in err
+    assert "Traceback" not in err and len(err.strip().splitlines()) == 1
 
 
-def test_cli_jitter_zero_vs_default_differ(tmp_path: Path):
-    neat = tmp_path / "neat.png"
-    messy = tmp_path / "messy.png"
-    text = "the quick brown fox jumps over the lazy dog"
-    main([text, "-o", str(neat), "--jitter", "0", "--seed", "1"])
-    main([text, "-o", str(messy), "--jitter", "2", "--seed", "1"])
-    assert neat.read_bytes() != messy.read_bytes()
+def test_version(capsys):
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert __version__ in capsys.readouterr().out
