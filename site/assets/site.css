@@ -47,6 +47,7 @@ pre {
   overflow: auto; padding: 14px 16px; background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px;
 }
+pre code { white-space: pre-wrap; }
 figure { margin: 24px 0; }
 img { max-width: 100%; height: auto; display: block; background: #fff; }
 figcaption, .muted, footer { color: var(--muted); }

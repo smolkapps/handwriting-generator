@@ -12,7 +12,10 @@
 - **Independent claims review (GPT):** held publication. Public install still pointed at 0.1.0 / 0.3.0; LICENSE limited MIT to source; privacy and "type anything" copy overclaimed; README said 94% of words were found and learned.
 - **Copy and license fixes:** LICENSE now covers `letters.npz`. Landing, README, privacy, and studio kept-text now scope local storage, photo cleanup, and supported characters. README benchmark now matches NOTES.md. The 1893 sample PNG was regenerated from the Commons page with a receipt in the evidence folder.
 - **Rechecks after the copy fixes:** Ubuntu unit tests exited 0 with 1 skip. The kept-photo studio journey passed in Chromium. Landing and privacy pages checked on desktop and a 390-wide phone. Share falls back to showing the URL when the clipboard is blocked.
-- **Next:** independent recheck of the corrected claims, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
+- **Independent claims recheck (Claude):** held `c64109e`. The 1893 sample used built-in `N` and `j` while the wording said every letter came from the page. Bare `pip install` fails on Homebrew and Ubuntu system Python. One accounts browser test still expected the old photo sentence. README images were relative, so PyPI would not show them.
+- **Fixes after that recheck:** the 1893 sample now uses only letters learned from that page. Install copy uses a virtual environment. README images and links are absolute GitHub URLs. The accounts browser test matches the new photo sentence. Privacy now names Install and Share clicks, and leftover photos older than an hour are removed on the next start. Package classifiers name macOS and Linux.
+- **Checks after those fixes:** Ubuntu unit tests 585 passed, 1 skipped. Chromium studio journeys 100 passed; WebKit skipped. Candidate wheel installed in a fresh venv on this Mac and on Ubuntu 24.04; Ubuntu studio `/api/me` returned local mode. Landing install steps wrap on a 375-wide screen.
+- **Next:** independent recheck of the four remaining blockers, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
 
 ## 2026-12-25: one more look before 0.4.0 goes out
 

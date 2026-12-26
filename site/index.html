@@ -69,16 +69,18 @@
       <figcaption>Part of a letter from 1893.</figcaption>
     </figure>
     <figure>
-      <img src="/handwriting-generator/assets/new-text.png" width="952" height="193" alt="New text in the same handwriting, made by joining letters from that letter">
-      <figcaption>New text written from that page.</figcaption>
+      <img src="/handwriting-generator/assets/new-text.png" width="952" height="193" alt="New text in the same handwriting: These words were made from that letter, by using its letters in a new order.">
+      <figcaption>New text written from that page. Every letter came from the page.</figcaption>
     </figure>
 
     <h2 id="install">Install</h2>
-    <p>You need Python 3.11 or newer. It is tested on macOS and Ubuntu.</p>
-    <pre><code>pip install --upgrade handwriting-generator
+    <p>You need Python 3.11 or newer. Check with <code>python3 --version</code>. It is tested on macOS and Ubuntu. Open a terminal, then:</p>
+    <pre><code>python3 -m venv ~/.venvs/handwriting
+source ~/.venvs/handwriting/bin/activate
+pip install --upgrade handwriting-generator
 handwrite studio --open</code></pre>
-    <p>Use <code>--upgrade</code> if an older copy is already installed. That opens the studio in your browser. Start a handwriting, teach it, and write. <code>handwrite studio --lan</code> lets a phone or tablet on the same network join by scanning a code that works once. Writing from that phone then travels to the computer running the studio.</p>
-    <p>Source and issues: <a href="https://github.com/smolkapps/handwriting-generator">github.com/smolkapps/handwriting-generator</a>.</p>
+    <p>A virtual environment keeps this install apart from the system Python. On Ubuntu, if creating it fails, install <code>python3-venv</code> first. Use <code>--upgrade</code> if an older copy is already installed. That opens the studio in your browser. Start a handwriting, teach it, and write. <code>handwrite studio --lan</code> lets a phone or tablet on the same network join by scanning a code that works once. Writing from that phone then travels to the computer running the studio.</p>
+    <p>Source and issues: <a href="https://github.com/smolkapps/handwriting-generator">github.com/smolkapps/handwriting-generator</a>. License: <a href="https://github.com/smolkapps/handwriting-generator/blob/main/LICENSE">MIT, with the font under the SIL Open Font License</a>.</p>
 
     <h2>What it does</h2>
     <ul>

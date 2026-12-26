@@ -113,7 +113,7 @@ def test_what_is_kept_is_said_before_joining_and_after(visit, server_url, shot):
     page = visit(f"{server_url}/#/join")
     page.get_by_text("What is kept, and who can see it").click()
     answers = page.locator(".kept")
-    for said in ("A picture of each word you add", "Photos of whole pages are deleted", "Other people who sign in can\u2019t see any of this",
+    for said in ("A picture of each word you add", "photos of whole pages are deleted", "Other people who sign in can\u2019t see any of this",
                  "The person who runs this site can open the files", "sends it to no one else", "deleted from this site at once"):
         expect(answers).to_contain_text(said)
     shot(page, "join-kept", full=True)

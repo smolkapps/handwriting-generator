@@ -5,4 +5,4 @@
 - Landing: https://smolkapps.com/handwriting-generator/
 - Source: https://github.com/smolkapps/handwriting-generator
 - Package: https://pypi.org/project/handwriting-generator/
-- Install: pip install --upgrade handwriting-generator && handwrite studio --open
+- Install: python3 -m venv ~/.venvs/handwriting && source ~/.venvs/handwriting/bin/activate && pip install --upgrade handwriting-generator && handwrite studio --open

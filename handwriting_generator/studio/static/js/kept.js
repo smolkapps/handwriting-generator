@@ -11,7 +11,7 @@ export function whatIsKept() {
   const accounts = inAccountsMode();
   return list([
     "A picture of each word you add, what it says, and which letter is where. The words of a letter or page stay in their order. All of it is kept until you delete it.",
-    "While this studio is running, photos of whole pages are deleted once their words are learned, or after about an hour. If the studio is closed first, leftover photo files stay until the studio is started again.",
+    "While this studio is running, photos of whole pages are deleted once their words are learned, or after about an hour. If the studio is closed first, leftover photo files stay until the studio is started again. On that next start, photos older than about an hour are removed.",
     accounts
       ? "What you type to make a page is kept in this browser, even after you sign out. It is sent to this site to draw the page, and is not saved there."
       : "What you type to make a page is kept in this browser.",

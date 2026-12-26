@@ -4,35 +4,39 @@ Teach it someone's handwriting, print or cursive, and it writes new text in that
 they've written, or from words written on a screen, and gives you a PDF to print or a PNG. When you run it on your own
 computer, the writing stays there.
 
-![Three lines of joined handwriting in faded ink on ruled paper: "delphia. I had often heard of Wannamakah's big store and wished to"](docs/images/letter-1893.jpg)
+![Three lines of joined handwriting in faded ink on ruled paper: "delphia. I had often heard of Wannamakah's big store and wished to"](https://raw.githubusercontent.com/smolkapps/handwriting-generator/main/docs/images/letter-1893.jpg)
 
-![New text in the same handwriting: "Nobody wrote these words by hand. They were made from the letter above, by joining its own letters in a new order."](docs/images/new-text.png)
+![New text in the same handwriting: "These words were made from that letter, by using its letters in a new order."](https://raw.githubusercontent.com/smolkapps/handwriting-generator/main/docs/images/new-text.png)
 
 The first picture is part of a letter from 1893. The second is what this program wrote after learning from that page.
+Every letter in that second picture came from the page.
 
 ## Try it
 
-You need Python 3.11 or newer. It's tested on macOS and Ubuntu.
+You need Python 3.11 or newer. Check with `python3 --version`. It's tested on macOS and Ubuntu. Open a terminal, then:
 
 ```sh
+python3 -m venv ~/.venvs/handwriting
+source ~/.venvs/handwriting/bin/activate
 pip install --upgrade handwriting-generator
 handwrite studio --open
 ```
 
-`--upgrade` matters if an older copy is already installed. To install from GitHub instead:
-`pip install git+https://github.com/smolkapps/handwriting-generator`.
+A virtual environment keeps this install apart from the system Python. On Ubuntu, if creating it fails, install
+`python3-venv` first. `--upgrade` matters if an older copy is already installed. To install from GitHub instead, use
+`pip install git+https://github.com/smolkapps/handwriting-generator` after activating the environment.
 
 That opens the studio in your browser. Start a handwriting, teach it, and write. Use `handwrite studio --lan` instead to
 reach it from a phone or tablet on the same network: the studio shows a code to scan, which works once.
 
-![The studio's writing screen: a letter typed on the left, and the same letter in joined handwriting on a page on the right](docs/images/studio-write.png)
+![The studio's writing screen: a letter typed on the left, and the same letter in joined handwriting on a page on the right](https://raw.githubusercontent.com/smolkapps/handwriting-generator/main/docs/images/studio-write.png)
 
 ## Teaching it a handwriting
 
 A handwriting is one person writing one way, so your print, your cursive and your left hand are three of them, and a
 friend's is a fourth. Keep as many as you like.
 
-![A list of four handwritings, each with a few words written in it: Kate, Annie, Seth's left hand and Mary Louise](docs/images/studio-hands.png)
+![A list of four handwritings, each with a few words written in it: Kate, Annie, Seth's left hand and Mary Louise](https://raw.githubusercontent.com/smolkapps/handwriting-generator/main/docs/images/studio-hands.png)
 
 There are three ways to teach one, and you can mix them:
 
@@ -81,7 +85,7 @@ and `handwrite hands export` packs one into a file you can move to another compu
 ## For several people
 
 `handwrite serve` runs the same studio on a server, with an account for each person and nothing shared between them.
-[docs/deploy.md](docs/deploy.md) covers installing it, invitations, limits and backups.
+[docs/deploy.md](https://github.com/smolkapps/handwriting-generator/blob/main/docs/deploy.md) covers installing it, invitations, limits and backups.
 
 ## How it works
 
@@ -89,7 +93,7 @@ A small neural network, about a megabyte and running on the CPU, scores how much
 letter. The program then finds the way of dividing the whole line that fits the text best, the same trick speech
 recognition uses to line up a transcript with a recording. To write a new word, it looks through everything you've
 written for the pieces that need the fewest and smoothest joins, and it avoids a letter it used a moment ago so that
-nothing looks stamped. [NOTES.md](NOTES.md) has the reasoning and the measurements.
+nothing looks stamped. [NOTES.md](https://github.com/smolkapps/handwriting-generator/blob/main/NOTES.md) has the reasoning and the measurements.
 
 ## Working on it
 
@@ -99,14 +103,16 @@ pytest
 ```
 
 The browser journeys in `tests/e2e` also need Playwright, and are skipped without it. The web page talks to the engine
-through the API in [docs/studio-api.md](docs/studio-api.md). `tools/` has what it takes to train the letter network again.
+through the API in [docs/studio-api.md](https://github.com/smolkapps/handwriting-generator/blob/main/docs/studio-api.md).
+`tools/` has what it takes to train the letter network again.
 
 ## Credits
 
-The code and the letter network (`handwriting_generator/model/letters.npz`) are under the [MIT license](LICENSE). The
+The code and the letter network (`handwriting_generator/model/letters.npz`) are under the
+[MIT license](https://github.com/smolkapps/handwriting-generator/blob/main/LICENSE). The
 network learned from openly licensed fonts and from letters in NIST Special Database 19, which is in the public domain.
 The built-in font is Shadows Into Light by Kimberly Geswein, under the
-[SIL Open Font License](handwriting_generator/fonts/OFL.txt).
+[SIL Open Font License](https://github.com/smolkapps/handwriting-generator/blob/main/handwriting_generator/fonts/OFL.txt).
 
 The handwritings in the pictures come from letters in the public domain or with no known restrictions. The first is from
 Kate V. Hunter to Alice Mary Longfellow, 26 December 1893, held by the National Park Service, Longfellow
