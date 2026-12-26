@@ -1,6 +1,6 @@
 # Running the studio on a server
 
-`handwrite serve` runs the studio for several people, each with their own account. It needs Python 3.10 or newer, a
+`handwrite serve` runs the studio for several people, each with their own account. It needs Python 3.11 or newer, a
 folder for its data, and a web server in front of it that handles HTTPS. The files in [`deploy/`](../deploy) are
 starting points: replace `hand.example.com` in them and read them before use.
 

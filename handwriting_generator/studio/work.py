@@ -184,9 +184,6 @@ class _Worker:
         raise WorkFailed(value)
 
     def _start(self) -> None:
-        # One thread per worker: the pool already uses every core.
-        for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
-            os.environ.setdefault(name, "1")
         ctx = multiprocessing.get_context("spawn")
         self._pipe, theirs = ctx.Pipe()
         self._process = ctx.Process(target=_serve, args=(theirs,), daemon=True)

@@ -12,7 +12,7 @@ The first picture is part of a letter from 1893. The second is what this program
 
 ## Try it
 
-You need Python 3.10 or newer. It's tested on macOS and Ubuntu.
+You need Python 3.11 or newer. It's tested on macOS and Ubuntu.
 
 ```sh
 pip install git+https://github.com/smolkapps/handwriting-generator

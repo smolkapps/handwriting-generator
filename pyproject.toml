@@ -7,7 +7,7 @@ name = "handwriting-generator"
 version = "0.4.0"
 description = "Learn someone's handwriting, print or cursive, from a photo or an on-screen canvas, and write new text in it."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "smolkai", email = "smolkai@users.noreply.github.com" }]
 keywords = ["handwriting", "cursive", "handwriting-synthesis", "pdf", "png"]
@@ -22,12 +22,13 @@ classifiers = [
     "Topic :: Multimedia :: Graphics",
 ]
 dependencies = [
-    "Pillow>=10.1",
+    # Earlier releases of Pillow, pillow-heif and Starlette have known holes. The tests pass with the oldest of these.
+    "Pillow>=13.0",
     "numpy>=1.24",
     "scipy>=1.10",
-    "pillow-heif>=0.15",
+    "pillow-heif>=1.3",
     "pypdfium2>=4.20",
-    "starlette>=0.37",
+    "starlette>=1.7",
     "uvicorn>=0.27",
     "segno>=1.6",
     # Reads old letters on a Mac, so their text only needs correcting.
