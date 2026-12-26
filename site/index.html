@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Handwriting: write new text in a real hand</title>
+  <meta name="description" content="Teach Handwriting a person's print or cursive from a photo or from words written on a screen, then write new text in that hand as a PDF or PNG. Free. Needs Python 3.11. Everything stays on your computer.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://smolkapps.com/handwriting-generator/">
+  <link rel="icon" href="/handwriting-generator/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/handwriting-generator/apple-touch-icon.png">
+  <link rel="manifest" href="/handwriting-generator/site.webmanifest">
+  <link rel="sitemap" href="https://smolkapps.com/sitemap.xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="smolkapps">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Handwriting: write new text in a real hand">
+  <meta property="og:description" content="Learn a person's print or cursive from a photo or an on-screen canvas, then write new text in that hand. Free. Python 3.11.">
+  <meta property="og:url" content="https://smolkapps.com/handwriting-generator/">
+  <meta property="og:image" content="https://smolkapps.com/handwriting-generator/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A short note written in joined handwriting: Thank you for the jam. See you in July.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Handwriting: write new text in a real hand">
+  <meta name="twitter:description" content="Learn a person's print or cursive, then write new text in that hand. Free.">
+  <meta name="twitter:image" content="https://smolkapps.com/handwriting-generator/assets/og.png">
+  <meta name="twitter:image:alt" content="A short handwritten note on a white page">
+  <link rel="stylesheet" href="/handwriting-generator/assets/site.css">
+  <script defer src="https://umami.smolkin.org/script.js" data-website-id="0ee0e19b-b29b-4c98-b3f6-a92a43b4ba5a" data-do-not-track="true" data-domains="smolkapps.com,www.smolkapps.com"></script>
+  <script defer src="/handwriting-generator/assets/share.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Handwriting",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS, Linux",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "url": "https://smolkapps.com/handwriting-generator/",
+    "downloadUrl": "https://pypi.org/project/handwriting-generator/",
+    "softwareVersion": "0.4.0",
+    "license": "https://opensource.org/licenses/MIT"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <a class="brand" href="/handwriting-generator/">Handwriting</a>
+    <nav>
+      <a href="#install">Install</a>
+      <a href="/handwriting-generator/privacy/">Privacy</a>
+      <a href="https://github.com/smolkapps/handwriting-generator">Source</a>
+    </nav>
+  </header>
+  <main id="main">
+    <h1>Write new text in a real hand</h1>
+    <p class="lead">Teach it someone's handwriting, print or cursive, from a photo of a page or from words written on a screen. Then type anything and download a PDF or PNG in that hand. Free. Everything stays on your computer.</p>
+    <p class="actions">
+      <a class="btn" href="#install" data-umami-event="handwriting-install">Install</a>
+      <button class="btn quiet" type="button" id="share" data-umami-event="handwriting-share">Share</button>
+    </p>
+
+    <figure>
+      <img src="/handwriting-generator/assets/letter-1893.jpg" width="900" height="280" alt="Three lines of joined handwriting from a letter written in 1893">
+      <figcaption>Part of a letter from 1893.</figcaption>
+    </figure>
+    <figure>
+      <img src="/handwriting-generator/assets/new-text.png" width="900" height="280" alt="New text in the same handwriting, made by joining letters from that letter">
+      <figcaption>New text written from that one page.</figcaption>
+    </figure>
+
+    <h2 id="install">Install</h2>
+    <p>You need Python 3.11 or newer. It is tested on macOS and Ubuntu.</p>
+    <pre><code>pip install handwriting-generator
+handwrite studio --open</code></pre>
+    <p>That opens the studio in your browser. Start a handwriting, teach it, and write. <code>handwrite studio --lan</code> lets a phone or tablet on the same network join by scanning a code that works once.</p>
+    <p>Source and issues: <a href="https://github.com/smolkapps/handwriting-generator">github.com/smolkapps/handwriting-generator</a>.</p>
+
+    <h2>What it does</h2>
+    <ul>
+      <li>Learns from a photo of something already written, from words written on the screen, or from a printed practice sheet.</li>
+      <li>Keeps whole words, so joined letters stay joined.</li>
+      <li>Writes a PDF or PNG on plain, lined, grid, or cream paper, including US Letter, A4, and card sizes.</li>
+      <li>On a Mac, it can guess what a photo says. You correct the guess before it learns.</li>
+    </ul>
+
+    <figure>
+      <img src="/handwriting-generator/assets/studio-write.png" width="1100" height="700" alt="The studio writing screen with a typed letter on the left and the same letter in handwriting on the right">
+      <figcaption>The writing screen after a handwriting has been taught.</figcaption>
+    </figure>
+
+    <h2>What it does not do</h2>
+    <ul>
+      <li>It knows the English alphabet, digits, and common punctuation. Accented letters come out in a built-in font. Emoji and other alphabets are left out, and it tells you which.</li>
+      <li>Letters it has not seen are borrowed from that font until you add more writing.</li>
+      <li>Where two lines of writing tangle, it leaves out words it cannot separate.</li>
+      <li>There is no hosted website that runs the studio for you. You install it and run it yourself.</li>
+    </ul>
+
+    <h2>Price</h2>
+    <p>Free. The code and the letter model are under the MIT license.</p>
+  </main>
+  <footer>
+    <p><a href="/handwriting-generator/privacy/">Privacy</a> · <a href="https://github.com/smolkapps/handwriting-generator">GitHub</a> · <a href="https://pypi.org/project/handwriting-generator/">PyPI</a></p>
+  </footer>
+</body>
+</html>

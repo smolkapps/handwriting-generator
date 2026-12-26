@@ -15,9 +15,11 @@ The first picture is part of a letter from 1893. The second is what this program
 You need Python 3.11 or newer. It's tested on macOS and Ubuntu.
 
 ```sh
-pip install git+https://github.com/smolkapps/handwriting-generator
+pip install handwriting-generator
 handwrite studio --open
 ```
+
+Until 0.4.0 is on PyPI, install from GitHub instead: `pip install git+https://github.com/smolkapps/handwriting-generator`.
 
 That opens the studio in your browser. Start a handwriting, teach it, and write. Use `handwrite studio --lan` instead to
 reach it from a phone or tablet on the same network: the studio shows a code to scan, which works once.

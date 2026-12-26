@@ -1,5 +1,15 @@
 # Worklog
 
+## 2026-12-26: make it findable, gettable, and released
+
+- **Goal:** a stranger can find Handwriting, get 0.4.0, understand it, and use it. Finish the unreleased 0.4.0 before anything new.
+- **Worktree:** `/Volumes/Studio 10TB/Builds/monetize-handwriting` on branch `monetize/handwriting-20261225`. Main checkout left alone.
+- **Public today, before this release:** GitHub `main` is 0.3.0. PyPI is 0.1.0, a font renderer that cannot learn a person's writing. No landing page, no hub card, 0 stars. `pip install handwriting-generator` installs 0.1.0.
+- **0.4.0 first-run, local studio on this Mac:** create a handwriting, upload a page, correct the guessed text (`&` was read as `a`), learn 78 words and 62/62 letters, type a new sentence, download a PDF. The PDF is one US Letter page in that hand.
+- **Money:** stay free. The package is already MIT on GitHub and PyPI. Handwriting stays on the owner's computer. Paid analogs (Calligraphr, Nofont) sell a hosted or app convenience this repo does not yet offer. A priced page with no hosted studio would be a dead button. Revisit if a public studio is hosted.
+- **Not merged:** `i18n/20261225-global-localization` (`6d027e1`) belongs to the localization campaign and is based on an older 0.4.0 commit. Leave it.
+- **Next:** wait for unit tests, add the landing page, independent claims review, then publish `main`, PyPI 0.4.0, GitHub release, and `https://smolkapps.com/handwriting-generator/`.
+
 ## 2026-12-25: one more look before 0.4.0 goes out
 
 - **Goal:** put 0.4.0 on the main branch. About 340 lines had changed since the reviews below, so those were reviewed

@@ -43,7 +43,8 @@ handwriting-generator = "handwriting_generator.cli:run"
 handwrite = "handwriting_generator.cli:run"
 
 [project.urls]
-Homepage = "https://github.com/smolkapps/handwriting-generator"
+Homepage = "https://smolkapps.com/handwriting-generator/"
+Source = "https://github.com/smolkapps/handwriting-generator"
 
 [tool.setuptools.packages.find]
 include = ["handwriting_generator*"]

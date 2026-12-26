@@ -1,0 +1,13 @@
+{
+  "name": "Handwriting",
+  "short_name": "Handwriting",
+  "description": "Write new text in a real hand.",
+  "start_url": "/handwriting-generator/",
+  "display": "browser",
+  "theme_color": "#1d356b",
+  "background_color": "#fafafb",
+  "icons": [
+    { "src": "/handwriting-generator/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/handwriting-generator/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

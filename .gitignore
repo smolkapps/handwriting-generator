@@ -32,6 +32,7 @@ htmlcov/
 # Generated output (do not commit example renders)
 *.png
 !docs/**/*.png
+!site/**/*.png
 
 # But DO keep the bundled font + license (force-include despite any rule above)
 !handwriting_generator/fonts/ShadowsIntoLight.ttf
