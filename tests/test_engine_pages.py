@@ -59,6 +59,24 @@ def test_the_text_suggested_for_a_photo_is_read_the_right_way_up(turn):
     assert turns_needed(np.full((300, 400), 250, np.uint8)) == 0, "nothing on it to turn"
 
 
+@pytest.mark.parametrize("style", ["cursive", "print"])
+def test_every_line_of_a_ragged_list_is_found(hand, style):
+    """Most lines of a list are short. Going by the long ones, every two or three lines were read
+    as one, and a third of the words were lost."""
+    items = ["milk", "two dozen eggs from the market", "tea", "bread", "a birthday card for my brother", "soap",
+             "oranges", "stamps for the letters to france"]
+    report = learn_photo(hand, pens.photo(items, style), "\n".join(items))
+    assert [w.text for w in report.added] == " ".join(items).split()
+    assert len({w.line for w in report.added}) == len(items)
+
+
+@pytest.mark.parametrize("note", ["back soon", "HELLO", "in"])
+def test_a_note_of_a_word_or_two_is_one_line(hand, note):
+    """The tops of its letters were taken for one line of writing and their feet for another."""
+    report = learn_photo(hand, pens.photo([note], "print"), note)
+    assert [w.text for w in report.added] == note.split()
+
+
 def test_a_tail_that_touches_the_next_line_goes_back_to_its_own():
     """Close lines tangle. The end of a "y" was cut off and filed with the "t" it touched."""
     x_height, pitch = 30.0, 100.0

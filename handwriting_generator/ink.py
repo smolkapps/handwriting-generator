@@ -270,6 +270,10 @@ def find_lines(alpha: np.ndarray) -> List[Line]:
     tracks = _track_lines(page, pitch)
     if not tracks:
         return []
+    if len(tracks) < 5:
+        tracks = _rejoin(page, tracks, pitch)
+        height = np.ptp(np.nonzero(mask.any(1))[0]) + 1
+        pitch = max(pitch, 1.15 * height if len(tracks) == 1 else float(np.median(np.diff([t.mean() for t in tracks]))))
     owner = _assign_ink(page, tracks, pitch)
     lines = []
     for i, track in enumerate(tracks, start=1):
@@ -283,7 +287,8 @@ def find_lines(alpha: np.ndarray) -> List[Line]:
     typical = float(np.median([ln.x_height for ln in lines]))
     ink = np.array([ln.alpha.sum() for ln in lines])
     # Stray marks between lines can masquerade as a line of their own.
-    return [ln for ln, mass in zip(lines, ink) if mass > 2.0 * typical * max(1.5, 0.1 * typical)]
+    least = min(2.0 * typical * max(1.5, 0.1 * typical), 0.3 * ink.max())
+    return [ln for ln, mass in zip(lines, ink) if mass > least]
 
 
 def _deskew(alpha: np.ndarray) -> np.ndarray:
@@ -315,13 +320,19 @@ def _line_pitch(mask: np.ndarray) -> float:
     Measured in upright strips, because writing drifts up or down across a page
     and would blur totals taken over its full width. Loops that touch the next
     line don't matter here, as they would if we measured connected shapes.
+
+    In a list, only the strips on the left cross every line, and the rest see every
+    second or third one. So a distance is judged by the two strips that show it best.
+    A little too small does no harm, but twice too large reads two lines as one.
     """
+    rows, cols = np.nonzero(mask.any(1))[0], np.nonzero(mask.any(0))[0]
+    mask = mask[rows[0]: rows[-1] + 1, cols[0]: cols[-1] + 1]
     h, w = mask.shape
-    rows = np.nonzero(mask.any(1))[0]
-    mask = mask[rows[0]: rows[-1] + 1]
-    h = len(mask)
     shortest = max(10, int(7 * pen_width(mask[:, :: max(1, w // 1500)].astype(np.float32))))
-    total = np.zeros(h)
+    # Fill the letters in, or the tops and the feet of round ones pass for two lines.
+    mask = np.pad(mask.astype(np.uint8), ((shortest, shortest), (0, 0)))
+    mask = ndi.grey_closing(mask, size=(shortest, 1))[shortest:-shortest]
+    repeats = []
     for strip in np.array_split(np.arange(w), 8):
         line = mask[:, strip].sum(1).astype(np.float64)
         if line.sum() < 40:
@@ -331,15 +342,15 @@ def _line_pitch(mask: np.ndarray) -> float:
         padded = np.fft.rfft(line, 2 * h)
         match = np.fft.irfft(padded * np.conj(padded))[:h]
         if match[0] > 0:
-            total += match / match[0] * np.sqrt(line.std() + 1e-9)
+            repeats.append(match / match[0])
     lags = np.arange(shortest, max(shortest + 1, int(0.75 * h)))
     lags = lags[lags < h - 2]
-    if len(lags) > 3 and total[0] > 0:
-        fair = total / total[0] * h / np.maximum(h - np.arange(h), 0.25 * h)
+    if len(lags) > 3 and repeats:
+        fair = np.sort(repeats, 0)[-2:].mean(0) * h / np.maximum(h - np.arange(h), 0.4 * h)
         peaks = [k for k in lags if fair[k] >= fair[k - 1] and fair[k] >= fair[k + 1] and fair[k] > 0.12]
         if peaks:
             best = max(fair[k] for k in peaks)
-            return float(next(k for k in peaks if fair[k] > 0.6 * best))
+            return float(next(k for k in peaks if fair[k] > best / 3))
     return float(max(1.15 * h, 2.0 * shortest))  # a single line
 
 
@@ -354,14 +365,20 @@ def _track_lines(page: np.ndarray, pitch: float) -> List[np.ndarray]:
     density = ndi.gaussian_filter(small, (0.17 * p, 1.6 * p), mode=("constant", "nearest"))
     sh, sw = density.shape
     total = ndi.gaussian_filter1d(density.sum(1), 0.08 * p)
-    reach = max(1, int(0.42 * p))
-    seeds = [
-        y for y in range(sh)
-        if total[y] > 0 and total[y] == total[max(0, y - reach): y + reach + 1].max()
-        and total[y] > 0.06 * total.max()
-    ]
+    slope = np.diff(total, prepend=0.0, append=0.0)
+    peaks = [y for y in range(sh) if slope[y] > 0 >= slope[y + 1] and total[y] > 0.06 * total.max()]
+
+    def stands_out(y: int) -> bool:
+        """Whether a peak is a line, however short, and not a row of tails under a fuller one."""
+        for other in peaks:
+            if total[other] > total[y] and abs(other - y) < 1.6 * p:
+                dip = total[min(other, y): max(other, y)].min()
+                if abs(other - y) <= 0.42 * p or dip > 0.9 * total[y]:
+                    return False
+        return True
+
     tracks = []
-    for y0 in seeds:
+    for y0 in filter(stands_out, peaks):
         col = int(np.argmax(density[max(0, y0 - 2): y0 + 3].sum(0)))
         path = np.full(sw, float(y0), np.float32)
         for direction in (1, -1):
@@ -384,6 +401,26 @@ def _track_lines(page: np.ndarray, pitch: float) -> List[np.ndarray]:
             continue
         merged.append(t)
     return merged
+
+
+def _rejoin(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> List[np.ndarray]:
+    """On a short note, put back together a line that was taken for two, one above the other.
+
+    Capitals and figures have bars at several heights, which can look like lines. But
+    hardly a letter reaches into two real lines, and nearly every one into both halves of one.
+    """
+    labels, count = ndi.label(page > 0.12, np.ones((3, 3)))
+    ys, xs = np.nonzero(labels)
+    piece, ink = labels[ys, xs], page[ys, xs]
+    near = [np.bincount(piece, weights=ink * (np.abs(ys - t[xs]) < 0.24 * pitch), minlength=count + 1) for t in tracks]
+    whole = [[tracks[0]]]
+    for track, a, b in zip(tracks[1:], near, near[1:]):
+        both = np.minimum(a, b) > 0.05 * (a + b)
+        if (a + b)[both].sum() > 0.7 * (a + b).sum():
+            whole[-1].append(track)
+        else:
+            whole.append([track])
+    return [np.mean(parts, 0) for parts in whole]
 
 
 def _assign_ink(page: np.ndarray, tracks: List[np.ndarray], pitch: float) -> np.ndarray:

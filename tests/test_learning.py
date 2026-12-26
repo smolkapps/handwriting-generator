@@ -101,7 +101,8 @@ def test_words_above_the_end_of_a_short_line_keep_their_feet(hand):
 
     lines = [*PASSAGES[2][:-1], "Bye, Nan"]
     for w in learn_photo(hand, pens.photo(lines), " ".join(lines)).added:
-        assert w.h - w.baseline > -0.07 * w.x_height, f"{w.text} lost its feet"
+        # A whole letter may stand a tenth above its line. Those had lost a quarter of their height.
+        assert w.h - w.baseline > -0.15 * w.x_height, f"{w.text} lost its feet"
 
 
 def test_words_that_are_not_on_the_page_are_reported_not_invented(hand):
