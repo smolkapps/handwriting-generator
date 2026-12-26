@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import cmath
 import importlib.util
 import io
 import sys
@@ -20,6 +21,9 @@ _PDF_PAGES = 10
 _PDF_DPI = 200
 
 Crop = Optional[Sequence[float]]
+# A piece of text and three corners of its box, as the writing runs: top left, top right,
+# bottom left. Each is right + up * 1j, in pixels.
+Seen = Tuple[str, complex, complex, complex]
 
 try:  # iPhone photos dropped in from Finder arrive as HEIC
     from pillow_heif import register_heif_opener
@@ -72,13 +76,14 @@ def read_text(data: bytes, *, crop: Crop = None, turn: int = 0) -> str:
     """
     if not can_read_text():
         return ""
-    from .learn import turns_needed
-
     page = open_photo(data, crop=crop, turn=turn)
-    page = page.rotate(90 * turns_needed(np.asarray(page)), expand=True)
-    plain = _recognise(page)
+    for _look in range(4):  # it can say which way a page is turned, but reads best upright
+        plain, turned = _recognise(page)
+        if plain and not turned:
+            break
+        page = page.rotate(-90 * (turned or 1), expand=True)
     try:
-        tidy = _recognise(_tidied(page))
+        tidy, _ = _recognise(_tidied(page))
     except HandwritingError:  # no lines to tidy; what was read is still something
         return plain
     return plain if len(plain.split()) >= 0.9 * len(tidy.split()) else tidy
@@ -106,18 +111,19 @@ def _tidied(page: Image.Image) -> Image.Image:
     return Image.fromarray(255 - ink)
 
 
-def _recognise(page: Image.Image) -> str:
+def _recognise(page: Image.Image) -> Tuple[str, int]:
+    """What a page says, and how many quarter turns anticlockwise its writing is from upright."""
     buf = io.BytesIO()
     page.save(buf, format="PNG", compress_level=1)
     for _attempt in range(2):  # it's a system service, sometimes caught restarting
-        found = _ask_vision(buf.getvalue())
-        if found is not None:
-            return _in_reading_order(found)
+        seen = _ask_vision(buf.getvalue(), page.size)
+        if seen is not None:
+            return _in_reading_order(seen), round(cmath.phase(_direction(seen)) / (cmath.pi / 2)) % 4
     raise ReaderBusy("This Mac's text reader isn't answering. Try again, or type what the page says.")
 
 
-def _ask_vision(raw: bytes) -> Optional[List[Tuple[float, float, float, str]]]:
-    """``(middle, left, height, text)`` for each piece of text, or None if it failed."""
+def _ask_vision(raw: bytes, size: Tuple[int, int]) -> Optional[List[Seen]]:
+    """Every piece of text it can make out, or None if it failed."""
     import Vision
     from Foundation import NSData
 
@@ -129,19 +135,33 @@ def _ask_vision(raw: bytes) -> Optional[List[Tuple[float, float, float, str]]]:
     ok, _error = handler.performRequests_error_([request], None)
     if not ok:
         return None
-    found = []
-    for seen in request.results() or []:
-        best = seen.topCandidates_(1)
+    seen = []
+    for item in request.results() or []:
+        best = item.topCandidates_(1)
         if best:
-            box = seen.boundingBox()
-            found.append((1.0 - box.origin.y - box.size.height / 2, box.origin.x, box.size.height, str(best[0].string())))
-    return found
+            corners = (complex(c.x * size[0], c.y * size[1]) for c in (item.topLeft(), item.topRight(), item.bottomLeft()))
+            seen.append((str(best[0].string()), *corners))
+    return seen
 
 
-def _in_reading_order(found: List[Tuple[float, float, float, str]]) -> str:
-    """Join ``(middle, left, height, text)`` fragments into lines, top to bottom."""
+def _direction(seen: List[Seen]) -> complex:
+    """Which way most of the writing runs, as a step to the right along it.
+
+    The reader copes with a page lying on its side or upside down, and its corners
+    follow the writing.
+    """
+    along = sum(len(text) * (right - left) / (abs(right - left) or 1.0) for text, left, right, _ in seen)
+    return along / abs(along) if along else 1.0
+
+
+def _in_reading_order(seen: List[Seen]) -> str:
+    """Join pieces of text into lines, top to bottom, whichever way up the page is."""
+    along, pieces = _direction(seen), []
+    for text, left, _, low in seen:
+        left, low = left / along, low / along
+        pieces.append((-0.5 * (left + low).imag, left.real, abs(left - low), text))
     lines: List[List[Tuple[float, float, float, str]]] = []
-    for item in sorted(found):
+    for item in sorted(pieces):
         last = lines[-1] if lines else None
         if last and item[0] - sum(i[0] for i in last) / len(last) < 0.3 * max(item[2], last[-1][2]):
             last.append(item)

@@ -42,14 +42,9 @@ def learn_photo(hand: Hand, image: bytes, text: str, *, crop: Crop = None, turn:
     words = clean_text(text).split()
     if not words:
         raise HandwritingError("Type what the page says so each letter can be matched.")
-    page = _right_way_up(
-        np.asarray(open_photo(image, crop=crop, turn=turn)), _usual_lean(hand), sum(map(len, words)))
-    found, missed = _read_page(model(), page, words)
+    found, missed = _read_any_way_up(
+        np.asarray(open_photo(image, crop=crop, turn=turn)), words, _usual_lean(hand))
     report = LearnReport(skipped=[{"text": w, "reason": "It couldn't be found on the page."} for w in missed])
-    if not found:
-        raise HandwritingError(
-            "The words didn't match the writing in the photo. Check the text, or crop to just the writing."
-        )
     report.added = hand.add_words("photo", found)
     return report
 
@@ -165,51 +160,40 @@ class _Page:
     fits: Dict[int, Tuple[View, Reading, float]]  # the fullest lines, already looked at
     x_height: float
     doubt: float  # how unlike letters those lines are: 0.5 to 1.4 for real writing
-    turns: int = 0  # quarter turns that put it the right way up
 
 
-def turns_needed(gray: np.ndarray) -> int:
-    """Quarter turns, anticlockwise, that put a page of writing the right way up."""
-    try:
-        return _right_way_up(gray, None, 60).turns  # it hardly matters how many letters
-    except HandwritingError:
-        return 0
+def _read_any_way_up(
+    gray: np.ndarray, words: List[str], usual: Optional[float],
+) -> Tuple[List[NewWord], List[str]]:
+    """Read a page of writing, turning it if need be.
 
-
-def _right_way_up(gray: np.ndarray, usual: Optional[float], letters: int) -> _Page:
-    """Find the page's lines, turning it if need be.
-
-    Phones often get this wrong when the paper lies on a table. Sideways, most of
-    the ink falls into no line, or all of it into one with no room for so many
-    ``letters``. Upside down, the lines look less like writing than they would flipped.
+    Phones often get this wrong when the paper lies on a table. The words settle it:
+    the right way up they are found and look like themselves, usually ten to a hundred
+    times more so than any other way. A page that already reads well is never turned.
     """
-    spare, problem = None, HandwritingError("No lines of writing were found in that photo.")
-    for turns in (0, 1):
+    best: Tuple[float, List[NewWord], List[str]] = (0.0, [], words)
+    problem: Optional[HandwritingError] = None
+    for turns in (0, 2, 1, 3):
         try:
             ink = ink_from_photo(comfortable_size(np.rot90(gray, turns)))
         except UnreadableImage as exc:
-            problem = exc
+            problem = problem or exc
             continue
         lines = find_lines(ink)
-        if sum(float(ln.alpha.sum()) for ln in lines) < 0.5 * float(ink.sum()):
-            continue
-        page = _size_up(model(), lines, usual)
-        if letters >= 15 and _reads_better_flipped(page):
-            turns += 2
-            page = _size_up(model(), find_lines(ink_from_photo(comfortable_size(np.rot90(gray, turns)))), usual)
-        page.turns = turns
-        if sum(ln.alpha.shape[1] for ln in page.lines) > 0.4 * letters * page.x_height:
-            return page
-        spare = spare or page
-    if spare is None:
-        raise problem
-    return spare
-
-
-def _reads_better_flipped(page: _Page) -> bool:
-    flipped = [page.lines[i].alpha[::-1, ::-1] for i in page.fits]
-    doubts = [fit_view(model(), ink, lean(ink), body_guesses(ink)[:4])[2] for ink in flipped]
-    return float(np.median(doubts)) < 0.85 * page.doubt
+        if not lines or sum(float(ln.alpha.sum()) for ln in lines) < 0.5 * float(ink.sum()):
+            continue  # sideways, most of the ink falls into no line
+        problem = HandwritingError(
+            "The words didn't match the writing in the photo. Check the text, or crop to just the writing.")
+        found, missed = _read_page(model(), _size_up(model(), lines, usual), words)
+        sense = sum(len(w.text) * w.score for w in found)
+        if sense > best[0]:
+            best = (sense, found, missed)
+        # The wrong way up, only a long list of figures ever makes this much sense.
+        if sense > max(20.0, 0.2 * sum(map(len, words))):
+            break
+    if not best[1]:
+        raise problem or HandwritingError("No lines of writing were found in that photo.")
+    return best[1:]
 
 
 def _size_up(m: LetterModel, lines: List[Line], usual: Optional[float]) -> _Page:
@@ -265,6 +249,8 @@ def _read_page(m: LetterModel, page: _Page, words: List[str]) -> Tuple[List[NewW
     # few letters suggest, so mostly trust the page.
     pen = float(np.median([pen_width(lines[i].alpha) for i in read]))
     page_size = float(np.median([view.x_height for view, _, _ in read.values()]))
+    if pen > 0.45 * page_size:  # it's never over a quarter in real writing, so these are specks
+        return [], words
     made: List[NewWord] = []
     seen = set()
     for i, (view, found, _) in read.items():
@@ -472,4 +458,4 @@ def learn_sheet(hand: Hand, image: bytes) -> LearnReport:
     return read_sheet(hand, image)
 
 
-__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes", "plain_text", "turns_needed"]
+__all__ = ["LearnReport", "clean_text", "edit_word", "learn_photo", "learn_sheet", "learn_strokes", "plain_text"]

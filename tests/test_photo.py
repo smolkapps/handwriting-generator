@@ -9,8 +9,8 @@ import pytest
 from PIL import Image
 
 from handwriting_generator import photo
-from handwriting_generator.errors import HandwritingError, UnreadableImage
-from handwriting_generator.photo import open_photo, preview, read_text
+from handwriting_generator.errors import HandwritingError, ReaderBusy, UnreadableImage
+from handwriting_generator.photo import _in_reading_order, open_photo, preview, read_text
 
 from . import pens
 
@@ -78,13 +78,33 @@ def test_preview_is_small_and_upright():
 
 def test_a_reader_that_fails_is_not_a_page_without_words(monkeypatch):
     """The system's text reader can crash. Saying "nothing here" would blame the photo."""
-    page, said = pens.photo(["hello brown fox"], "print"), [(0.5, 0.1, 0.1, "hello brown fox")]
+    page, said = pens.photo(["hello brown fox"], "print"), [("hello brown fox", 10 + 90j, 200 + 90j, 10 + 60j)]
     monkeypatch.setattr(photo, "can_read_text", lambda: True)
     answers = [None, said, said]
-    monkeypatch.setattr(photo, "_ask_vision", lambda _: answers.pop(0))
+    monkeypatch.setattr(photo, "_ask_vision", lambda *_: answers.pop(0))
     assert read_text(page) == "hello brown fox", "it tries once more"
-    monkeypatch.setattr(photo, "_ask_vision", lambda _: [])
+    monkeypatch.setattr(photo, "_ask_vision", lambda *_: [])
     assert read_text(page) == ""
-    monkeypatch.setattr(photo, "_ask_vision", lambda _: None)
+    monkeypatch.setattr(photo, "_ask_vision", lambda *_: None)
     with pytest.raises(HandwritingError, match="isn't answering"):
         read_text(page)
+
+
+@pytest.mark.parametrize("degrees", [0, 5, 90, 180, 270])
+def test_pieces_of_text_come_out_in_the_order_they_were_written(degrees):
+    """The reader reads an upside-down page well, but its lines came out from the last to the first."""
+    turn = np.exp(1j * np.radians(degrees))
+    seen = [(text, *(complex(corner * turn) for corner in (left + top * 1j, left + 300 + top * 1j, left + top * 1j - 50j)))
+            for text, left, top in (("world", 500, 690), ("Dear", 100, 900), ("hello", 100, 700), ("Sam,", 600, 890))]
+    assert _in_reading_order(seen) == "Dear Sam,\nhello world"
+
+
+@pytest.mark.skipif(not photo.can_read_text(), reason="only a Mac can suggest what a page says")
+def test_the_suggested_text_is_the_same_whichever_way_up_the_photo_is():
+    page = pens.page(["Dear Sam and Ann", "we had a lovely time", "see you both soon"], "print")
+    try:
+        said = [read_text(pens.saved(page.rotate(turn, expand=True))) for turn in (0, 90, 180, 270)]
+    except ReaderBusy:
+        pytest.skip("the Mac's text reader isn't answering")
+    assert said[0].splitlines()[0].startswith("Dear Sam") and said[0].splitlines()[-1].endswith("soon")
+    assert said[1:] == said[:1] * 3

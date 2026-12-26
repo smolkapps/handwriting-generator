@@ -17,7 +17,6 @@ from handwriting_generator import learn_photo, learn_sheet, learn_strokes
 from handwriting_generator.errors import HandwritingError, UnreadableImage
 from handwriting_generator.hand import LOWER, HandStore
 from handwriting_generator.learn import clean_text, edit_word
-from handwriting_generator.photo import _in_reading_order
 from handwriting_generator.sheet import _CORNERS, LINES, _perspective, sheet_pdf
 from handwriting_generator.style import traits
 
@@ -358,7 +357,3 @@ def test_a_photo_without_the_corner_marks_is_explained(hand):
     with pytest.raises(UnreadableImage, match="corner marks"):
         learn_sheet(hand, pens.photo(pens.PANGRAMS))
 
-
-def test_recognised_fragments_come_out_in_reading_order():
-    found = [(0.31, 0.5, 0.05, "world"), (0.10, 0.1, 0.05, "Dear"), (0.30, 0.1, 0.05, "hello"), (0.11, 0.6, 0.05, "Sam,")]
-    assert _in_reading_order(found) == "Dear Sam,\nhello world"

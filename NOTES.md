@@ -36,6 +36,15 @@ finds the cheapest way to divide the whole line so that it spells the text. An o
 step, because every letter after it pulls the splits back. The same search runs over a whole page, so it doesn't matter
 where lines break, or whether the text covers only part of the page.
 
+The words also settle which way up a photo is. A page is read as it came, and if little of it makes sense, read again
+turned. The right way up scores ten to a hundred times higher. For suggesting the text, when there are no words to go by
+yet, Apple's reader copes with any direction and says which way the writing runs.
+
+Finding the lines comes before any of that and knows nothing about words. It works out how far apart they are from how
+the ink repeats down the page, and lists are the hard case: most of their lines are short, so most of the page shows
+only the long ones. Guessing too small a distance does no harm, while twice too large reads two lines as one and loses
+both, so every choice there leans small.
+
 The size of the writing and its baseline come from the letters themselves: a first guess, then a measurement from where
 the recognised letters sit. The match score can't settle the size alone, because letters stay readable at half as big
 again.

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import io
+
 import numpy as np
 import pytest
+from PIL import Image, ImageDraw
 
-from handwriting_generator import learn_photo
+from handwriting_generator import RenderOptions, export_file, learn_photo
+from handwriting_generator.errors import HandwritingError
 from handwriting_generator.hand import HandStore
 from handwriting_generator.ink import _assign_ink, _track_lines
-from handwriting_generator.learn import _draw_strokes, turns_needed
+from handwriting_generator.learn import _draw_strokes
 from handwriting_generator.sheet import _square_up, sheet_pdf
 
 from . import pens
@@ -52,11 +56,21 @@ def test_a_page_photographed_the_wrong_way_up_is_turned(hand, turn, style):
 
 
 @pytest.mark.parametrize("turn", [0, 90, 180, 270])
-def test_the_text_suggested_for_a_photo_is_read_the_right_way_up(turn):
-    """The Mac's text reader gets four words in five upright and almost none upside down."""
-    page = np.asarray(pens.page(LETTER[:8], "cursive", x_height=24).rotate(turn, expand=True))
-    assert turns_needed(page) == (-turn // 90) % 4
-    assert turns_needed(np.full((300, 400), 250, np.uint8)) == 0, "nothing on it to turn"
+def test_a_list_of_figures_is_read_from_any_side(hand, turn):
+    """Upside down, figures look as much like letters as they do upright, so a page of phone numbers
+    that was the right way up got turned over, and nothing on it could be found."""
+    numbers = "555-0137\n555-0199\n555-8068"
+    page = Image.open(io.BytesIO(export_file(None, numbers, RenderOptions(page="auto", seed=3), "png"))).convert("L")
+    report = learn_photo(hand, pens.saved(page.rotate(turn, expand=True)), numbers)
+    assert [w.text for w in report.added] == numbers.split()
+
+
+@pytest.mark.parametrize("turn", [90, 180, 270])
+@pytest.mark.parametrize("note", ["Thank you, Sam!", "back at 5"])
+def test_a_short_note_is_read_from_any_side(hand, turn, note):
+    """Notes under fifteen letters used to be left as they were."""
+    report = learn_photo(hand, pens.saved(pens.page([note], "print").rotate(turn, expand=True)), note)
+    assert [(w.text, w.status) for w in report.added] == [(w, "ok") for w in note.split()]
 
 
 @pytest.mark.parametrize("style", ["cursive", "print"])
@@ -75,6 +89,22 @@ def test_a_note_of_a_word_or_two_is_one_line(hand, note):
     """The tops of its letters were taken for one line of writing and their feet for another."""
     report = learn_photo(hand, pens.photo([note], "print"), note)
     assert [w.text for w in report.added] == note.split()
+
+
+def test_a_few_lines_of_an_upside_down_page_are_enough_to_turn_it(hand):
+    text = " ".join(LETTER[4:6])
+    report = learn_photo(hand, pens.saved(pens.page(LETTER, x_height=24).rotate(180)), text)
+    assert [w.text for w in report.added] == text.split()
+
+
+def test_dots_that_are_not_writing_are_refused_politely(hand):
+    """Turned over, a scatter of dots had no lines at all, and that wasn't expected."""
+    page = Image.new("L", (600, 400), 250)
+    for x, y in ((362, 63), (170, 69), (267, 95), (135, 101), (433, 148), (405, 172), (450, 192), (259, 253),
+                 (90, 258), (43, 272), (83, 280), (392, 330)):
+        ImageDraw.Draw(page).ellipse([x - 3, y - 3, x + 4, y + 4], fill=20)
+    with pytest.raises(HandwritingError):
+        learn_photo(hand, pens.saved(page), " ".join(LETTER))
 
 
 def test_a_tail_that_touches_the_next_line_goes_back_to_its_own():
