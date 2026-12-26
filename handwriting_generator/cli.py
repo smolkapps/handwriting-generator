@@ -117,7 +117,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 def _write(a: argparse.Namespace) -> None:
-    from .render import export_file
+    from .render import export_file, left_out
 
     if (a.text is None) == (a.input is None):
         raise HandwritingError("Give the text to write, or --input FILE (not both).")
@@ -134,10 +134,13 @@ def _write(a: argparse.Namespace) -> None:
         variation=a.variation, line_spacing=a.line_spacing, margin=a.margin, seed=a.seed,
         transparent=a.transparent,
     )
-    data = export_file(Hand.load(a.hand) if a.hand else None, text, options, fmt)
+    hand = Hand.load(a.hand) if a.hand else None
+    data = export_file(hand, text, options, fmt)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data)
     print(f"Wrote {out}")
+    if lost := left_out(hand, text):
+        print(f"Left out, because it can't be drawn: {' '.join(lost)}", file=sys.stderr)
 
 
 def _hands_list(_a: argparse.Namespace) -> None:

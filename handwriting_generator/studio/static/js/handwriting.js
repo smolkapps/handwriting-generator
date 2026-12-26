@@ -13,8 +13,11 @@ const CHARSET = new Set(`${LOWER}${UPPER}${DIGITS}.,!?'"-:;()&@#/$%`);
 /** Everyday typing that is written the same way by hand. */
 const SAME_BY_HAND = { "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-" };
 
-/** What the built-in style can draw. Anything else is left off the page. */
-const DRAWABLE = /[ -\u017e\u2013-\u2026\u20ac\u2122]/;
+/** What the built-in style can draw, which a test compares with its font. Anything else is left off the page. */
+const DRAWABLE = new RegExp("[!-\u010e\u0112-\u0122\u0124-\u0129\u012b-\u0131\u0134-\u0137\u0139-\u013d"
+  + "\u013f-\u0149\u014c-\u0164\u0166\u0168-\u017e\u0192\u01fc-\u01ff\u0218\u0219\u02c6\u02c7\u02d8-\u02dd\u037e\u0387"
+  + "\u1e80-\u1e85\u1ef2\u1ef3\u1fef\u1ffd\u2010\u2011\u2013\u2014\u2018-\u201a\u201c-\u201e\u2020-\u2022\u2026"
+  + "\u2039\u203a\u2044\u20ac\u2122\u212a\u212b\u2212\ufb00-\ufb04]");
 export const canBeDrawn = (c) => DRAWABLE.test(c);
 export const canBeLearned = (c) => CHARSET.has(SAME_BY_HAND[c] || c);
 

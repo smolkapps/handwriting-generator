@@ -155,6 +155,10 @@ class Scribe:
     def knows(self, ch: str) -> bool:
         return ch in self._by_char
 
+    def can_write(self, ch: str) -> bool:
+        """Whether ``ch`` can be drawn at all, if need be from the built-in font. That has no emoji, for one."""
+        return self.knows(ch) or bool(_font_ink(ch).any())
+
     def join_chance(self, a: str, b: str) -> float:
         """How likely this person is to join ``a`` to ``b``, from what they wrote."""
         guess = 0.0
@@ -176,7 +180,7 @@ class Scribe:
             if not self.knows(text[i]):
                 if text[i] not in missing:
                     missing.append(text[i])
-                if _font_ink(text[i]).any():  # it has no emoji, for one
+                if self.can_write(text[i]):
                     pieces.append(Piece(font_letter(text[i], round(self.tall, 1), round(self.pen, 2)), 0, 1))
                 i += 1
                 continue

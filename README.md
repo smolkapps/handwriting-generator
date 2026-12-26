@@ -56,9 +56,10 @@ letter and more real joins to reuse, so the writing gets better as you add them.
 
 And where it falls short:
 
-- It knows the English alphabet, digits and common punctuation. Anything else comes out in the built-in font.
-- Letters it hasn't seen are borrowed from that font too, and the page says which. Ordinary writing rarely has every
-  capital, so expect a few of those until you've added more.
+- It knows the English alphabet, digits and common punctuation. Accented letters come out in the built-in font, and what
+  that font doesn't have, such as emoji and other alphabets, is left out. It tells you which.
+- Letters it hasn't seen are borrowed from that font too. Ordinary writing rarely has every capital, so expect a few of
+  those until you've added more.
 - Where the loops of one line tangle with the next, it leaves out words it can't separate.
 - It can only suggest what a photo says on a Mac. Elsewhere you type the text.
 

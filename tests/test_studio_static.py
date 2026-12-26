@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,19 @@ def test_a_slow_connection_fetches_every_script_at_once():
     asked = re.findall(r'<link rel="modulepreload" href="([^"]+)">', INDEX)
     assert sorted(asked) == sorted(name_of(s) for s in SCRIPTS if s.name != "main.js")
     assert "Loading" in re.search(r"<main.*?</main>", INDEX).group(), "something must be on the screen before they arrive"
+
+
+def test_the_page_knows_exactly_what_the_built_in_font_can_draw():
+    """It promised "\u0110or\u0111e" in the built-in style, and the page said "ore"."""
+    from handwriting_generator.compose import Scribe
+    from handwriting_generator.learn import plain_text
+
+    source = (STATIC / "js/handwriting.js").read_text(encoding="utf-8")
+    pattern = "".join(re.findall(r'"([^"]*)"', re.search(r"const DRAWABLE = new RegExp\((.*?)\);", source, re.S).group(1)))
+    promised, can_write = re.compile(json.loads(f'"{pattern}"')), Scribe(None).can_write
+    typed = [chr(c) for c in range(33, 0x10000) if unicodedata.category(chr(c))[0] not in "CMZ"]
+    wrong = [c for c in typed if bool(promised.match(c)) != all(map(can_write, plain_text(c)))]
+    assert not wrong, "".join(wrong)
 
 
 def test_the_page_has_nothing_inline():

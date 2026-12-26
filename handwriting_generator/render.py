@@ -109,6 +109,12 @@ def export_file(
     return _png(_paint(scribe, sheets[min(max(page or 0, 0), len(sheets) - 1)], options, EXPORT_DPI), EXPORT_DPI)
 
 
+def left_out(hand: Optional[Hand], text: str) -> List[str]:
+    """Characters of ``text`` missing from its pages, because nothing here can draw them."""
+    can_write = scribe_for(hand).can_write
+    return [c for c in dict.fromkeys(plain_text(text)) if not c.isspace() and not can_write(c)]
+
+
 def specimen_png(hand: Hand, text: str, height: int = 64, ink: str = "#000000") -> bytes:
     """One line of writing on a transparent background, ``height`` pixels tall."""
     scribe = scribe_for(hand)
@@ -470,4 +476,6 @@ def _rgb(colour: Tuple[int, int, int]) -> str:
     return " ".join(f"{c / 255:.3f}" for c in colour)
 
 
-__all__ = ["PAGES", "PAPERS", "RenderOptions", "export_file", "letter_png", "preview_png", "specimen_png"]
+__all__ = [
+    "PAGES", "PAPERS", "RenderOptions", "export_file", "left_out", "letter_png", "preview_png", "specimen_png",
+]

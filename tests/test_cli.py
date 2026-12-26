@@ -74,6 +74,14 @@ def test_text_from_a_file_or_stdin(home, capsys, monkeypatch):
     assert run(capsys, "write", "-i", "-", "-o", "p.pdf")[0] == 0
 
 
+def test_what_cannot_be_drawn_is_mentioned(home, capsys):
+    """The studio said so. Here a page of nothing but emoji came out blank without a word."""
+    code, out, err = run(capsys, "\u05e9\u05dc\u05d5\u05dd Zo\u00eb \U0001f600", "-o", "x.png")
+    assert code == 0 and "Wrote x.png" in out
+    assert err.strip() == "Left out, because it can't be drawn: \u05e9 \u05dc \u05d5 \u05dd \U0001f600"
+    assert run(capsys, "Dear Zo\u00eb \u2014 hi", "-o", "x.png")[2] == ""
+
+
 def test_a_ruled_sheet(home, capsys):
     assert run(capsys, "sheet", "--style", "cursive", "-o", "s.pdf")[0] == 0
     assert (home / "s.pdf").read_bytes().startswith(b"%PDF")
